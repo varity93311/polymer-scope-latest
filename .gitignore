@@ -12,6 +12,18 @@
 
 # testing
 /coverage
+/playwright-report/
+/test-results/
+
+# local artifacts
+/artifacts/
+/services/api/.venv/
+/services/vision/.venv/
+/services/api/data/
+*.db
+__pycache__/
+.pytest_cache/
+.ruff_cache/
 
 # next.js
 /.next/

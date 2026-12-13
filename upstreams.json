@@ -1,0 +1,60 @@
+{
+  "policy": {
+    "submodule": "Use Git submodules only for source-level integration or pinned forks that the platform calls directly.",
+    "package-managed": "Use uv.lock or pnpm-lock.yaml for libraries consumed through stable public APIs.",
+    "deferred": "Do not vendor until the matching implementation phase starts."
+  },
+  "components": [
+    {
+      "id": "sam2",
+      "path": "third_party/sam2",
+      "repository": "https://github.com/varity93311/sam2.git",
+      "upstream": "https://github.com/facebookresearch/sam2.git",
+      "revision": "2b90b9f5ceec907a1c18123530e92e794ad901a4",
+      "mode": "submodule",
+      "reason": "Direct Python imports, checkpoint loading, and future fine-tuning require source-level control."
+    },
+    {
+      "id": "fastapi",
+      "repository": "https://github.com/fastapi/fastapi.git",
+      "mode": "package-managed",
+      "lockfile": "services/api/uv.lock"
+    },
+    {
+      "id": "nextjs",
+      "repository": "https://github.com/vercel/next.js.git",
+      "mode": "package-managed",
+      "lockfile": "pnpm-lock.yaml"
+    },
+    {
+      "id": "mlflow",
+      "repository": "https://github.com/mlflow/mlflow.git",
+      "mode": "package-managed",
+      "phase": "MLOps"
+    },
+    {
+      "id": "optuna",
+      "repository": "https://github.com/optuna/optuna.git",
+      "mode": "package-managed",
+      "phase": "decision engine"
+    },
+    {
+      "id": "prefect",
+      "repository": "https://github.com/PrefectHQ/prefect.git",
+      "mode": "package-managed",
+      "phase": "orchestration"
+    },
+    {
+      "id": "cvat",
+      "repository": "https://github.com/cvat-ai/cvat.git",
+      "mode": "deferred",
+      "reason": "Large multi-service repository; clone as its own pinned submodule when the annotation phase begins."
+    },
+    {
+      "id": "napari",
+      "repository": "https://github.com/napari/napari.git",
+      "mode": "deferred",
+      "reason": "Prefer its Python package and a narrow viewer bridge before vendoring the full application."
+    }
+  ]
+}

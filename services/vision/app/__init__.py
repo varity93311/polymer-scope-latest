@@ -1,0 +1,1 @@
+"""PolymerScope vision worker."""

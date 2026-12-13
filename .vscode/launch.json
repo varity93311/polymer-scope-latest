@@ -1,0 +1,38 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "API: FastAPI",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["app.main:app", "--reload", "--host", "127.0.0.1", "--port", "8000"],
+      "cwd": "${workspaceFolder}/services/api",
+      "python": "${workspaceFolder}/services/api/.venv/Scripts/python.exe",
+      "justMyCode": true
+    },
+    {
+      "name": "Vision: FastAPI",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["app.main:app", "--reload", "--host", "127.0.0.1", "--port", "8100"],
+      "cwd": "${workspaceFolder}/services/vision",
+      "python": "${workspaceFolder}/services/vision/.venv/Scripts/python.exe",
+      "justMyCode": true
+    },
+    {
+      "name": "Web: Chrome",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://127.0.0.1:3000",
+      "webRoot": "${workspaceFolder}"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "PolymerScope full stack",
+      "configurations": ["API: FastAPI", "Vision: FastAPI", "Web: Chrome"]
+    }
+  ]
+}
