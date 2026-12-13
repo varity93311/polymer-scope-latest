@@ -7,7 +7,7 @@ export type WorkspaceSection =
   | "pipelines"
   | "decisions";
 
-export type RunStatus = "running" | "queued" | "completed" | "failed";
+export type RunStatus = "running" | "queued" | "completed" | "failed" | "cancelled";
 
 export type Dataset = {
   id: string;
@@ -17,6 +17,8 @@ export type Dataset = {
   frames: number;
   size: string;
   status: "ready" | "processing";
+  checksum?: string | null;
+  notes?: string | null;
   updatedAt: string;
 };
 
@@ -29,22 +31,131 @@ export type AnalysisRun = {
   progress: number;
   elapsed: string;
   owner: string;
+  config: Record<string, unknown>;
+  createdAt?: string;
 };
 
-export type ModelCard = {
+export type Artifact = {
+  id: string;
+  runId: string;
+  type: string;
   name: string;
-  vendor: string;
-  repository: string;
-  capability: string;
-  version: string;
-  status: "online" | "offline" | "adapter";
-  color: "teal" | "amber" | "blue" | "rose";
+  uri: string;
+  checksum?: string | null;
+  schemaVersion: string;
+  content?: Record<string, unknown> | null;
+  createdAt: string;
 };
+
+export type RunDetail = AnalysisRun & {
+  artifacts: Artifact[];
+};
+
+export type RegisteredModel = {
+  id: string;
+  name: string;
+  provider: string;
+  version: string;
+  status: string;
+  repository: string;
+  license: string;
+  capability: string;
+  config: Record<string, unknown>;
+  createdAt: string;
+};
+
+export type PipelineStep = {
+  id: string;
+  name?: string;
+  provider?: string;
+  [key: string]: unknown;
+};
+
+export type PipelineTemplate = {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  provider: string;
+  status: string;
+  steps: PipelineStep[];
+  checks: string[];
+  createdAt: string;
+};
+
+export type AnnotationTask = {
+  id: string;
+  datasetId: string;
+  name: string;
+  status: "open" | "in_progress" | "review" | "completed";
+  assignee: string;
+  progress: number;
+  instructions: string;
+  labelSchema: string[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type DecisionStatus = "proposed" | "accepted" | "rejected" | "archived";
 
 export type Decision = {
+  id: string;
   title: string;
   description: string;
   confidence: number;
   impact: string;
+  status: DecisionStatus;
   evidence: string[];
+  experiment: Record<string, unknown>;
+  sourceRunIds: string[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AuditEvent = {
+  id: string;
+  entityType: string;
+  entityId: string;
+  action: string;
+  actor: string;
+  detail: Record<string, unknown>;
+  createdAt: string;
+};
+
+export type Dashboard = {
+  datasets: number;
+  frames: number;
+  runs: number;
+  completedRuns: number;
+  activeModels: number;
+  pendingDecisions: number;
+  artifacts: number;
+  annotationTasks: number;
+  traceabilityRatio: number;
+  latestRuns: AnalysisRun[];
+  latestDecisions: Decision[];
+  recentAudit: AuditEvent[];
+};
+
+export type ExecutionProvider = {
+  id: string;
+  name: string;
+  status: "available" | "unconfigured" | "unavailable";
+  capabilities: string[];
+  description: string;
+};
+
+export type Capabilities = {
+  gpuAvailable: boolean;
+  dockerAvailable: boolean;
+  pythonVersion: string;
+  executionProviders: ExecutionProvider[];
+  integrations: Array<{
+    id: string;
+    name: string;
+    category: string;
+    status: "online" | "adapter" | "offline" | "planned";
+    version?: string | null;
+    repository: string;
+  }>;
 };

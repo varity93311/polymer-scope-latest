@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
     database_url: str = "sqlite+aiosqlite:///./data/polymerscope.db"
     storage_dir: Path = Path("./data/storage")
+    remote_sam2_url: str | None = None
+    remote_sam2_token: str | None = None
+    execution_poll_seconds: float = 0.35
     cors_origins: list[str] = [
         "http://127.0.0.1:3000",
         "http://localhost:3000",

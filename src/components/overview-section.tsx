@@ -29,8 +29,7 @@ import {
   StatusDot,
   Toggle,
 } from "@/components/ui";
-import { decisions, metrics, recentActivity } from "@/lib/demo-data";
-import type { AnalysisRun, WorkspaceSection } from "@/lib/types";
+import type { AnalysisRun, Capabilities, Dashboard, Dataset, Decision, WorkspaceSection } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const metricIcons = {
@@ -42,12 +41,20 @@ const metricIcons = {
 
 export function OverviewSection({
   runs,
+  dashboard,
+  datasets,
+  decisions,
+  capabilities,
   onImport,
   onNewAnalysis,
   onNavigate,
   notify,
 }: {
   runs: AnalysisRun[];
+  dashboard: Dashboard;
+  datasets: Dataset[];
+  decisions: Decision[];
+  capabilities: Capabilities;
   onImport: () => void;
   onNewAnalysis: () => void;
   onNavigate: (section: WorkspaceSection) => void;
@@ -57,6 +64,14 @@ export function OverviewSection({
   const [showTracks, setShowTracks] = useState(true);
   const [frame, setFrame] = useState(942);
   const [range, setRange] = useState<"7d" | "30d" | "all">("30d");
+  const activeDataset = datasets[0];
+  const primaryDecision = decisions[0];
+  const metricRows = [
+    { label: "原始图像", value: dashboard.frames.toLocaleString(), unit: "帧", delta: "API 数据", trend: "up" as const, icon: "frames" },
+    { label: "数据资产", value: String(dashboard.datasets).padStart(2, "0"), unit: "套", delta: "版本化", trend: "up" as const, icon: "pores" },
+    { label: "活跃模型", value: String(dashboard.activeModels).padStart(2, "0"), unit: "个", delta: `${capabilities.executionProviders.length} providers`, trend: "up" as const, icon: "models" },
+    { label: "数据可追溯率", value: dashboard.traceabilityRatio.toFixed(0), unit: "%", delta: `${dashboard.artifacts} artifacts`, trend: "flat" as const, icon: "trace" },
+  ];
 
   return (
     <section id="overview" className="scroll-mt-24 pb-12">
@@ -91,7 +106,7 @@ export function OverviewSection({
       </div>
 
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-[#dcded7] bg-[#dcded7] xl:grid-cols-4">
-        {metrics.map((metric) => {
+        {metricRows.map((metric) => {
           const Icon = metricIcons[metric.icon as keyof typeof metricIcons];
           return (
             <div key={metric.label} className="bg-white p-4 sm:p-5">
@@ -130,8 +145,8 @@ export function OverviewSection({
         <Panel className="xl:col-span-8">
           <PanelHeader
             eyebrow="CURRENT SAMPLE"
-            title="PEEK-CF-07 · 原位观测"
-            description="380°C / 18 MPa · 2,480 帧完整时间序列"
+            title={`${activeDataset?.sample ?? "未选择样本"} · 原位观测`}
+            description={`${activeDataset?.condition ?? "等待导入条件"} · ${(activeDataset?.frames ?? 0).toLocaleString()} 帧时间序列`}
             action={
               <button
                 type="button"
@@ -157,7 +172,7 @@ export function OverviewSection({
                 <span className="hidden h-4 w-px bg-[#dfe1db] lg:block" />
                 <span className="inline-flex items-center gap-1.5 text-[11px] text-[#6f756e]">
                   <Layers3 size={13} />
-                  2,480 帧
+                  {(activeDataset?.frames ?? 0).toLocaleString()} 帧
                 </span>
               </div>
               <div className="flex min-w-0 flex-1 items-center gap-3 lg:max-w-md">
@@ -172,14 +187,14 @@ export function OverviewSection({
                 <input
                   type="range"
                   min={0}
-                  max={2480}
+                  max={Math.max(1, activeDataset?.frames ?? 2480)}
                   value={frame}
                   onChange={(event) => setFrame(Number(event.target.value))}
                   aria-label="时间序列帧"
                   className="scientific-range min-w-0 flex-1"
                 />
                 <span className="w-20 shrink-0 font-mono text-[10px] text-[#737970]">
-                  {String(frame).padStart(4, "0")} / 2480
+                  {String(frame).padStart(4, "0")} / {activeDataset?.frames ?? 2480}
                 </span>
               </div>
             </div>
@@ -190,7 +205,7 @@ export function OverviewSection({
           <PanelHeader
             eyebrow="PROCESSING QUEUE"
             title="处理队列"
-            description="2 个任务运行中"
+            description={`${runs.filter((run) => run.status === "running").length} 个任务运行中`}
             action={
               <button
                 type="button"
@@ -244,7 +259,7 @@ export function OverviewSection({
                 <Settings2 size={12} />
                 自动路由
               </span>
-              <StatusDot tone="amber" label="GPU 未连接" />
+              <StatusDot tone="green" label={`${capabilities.executionProviders.filter((item) => item.status === "available").length} 个提供者可用`} />
             </div>
           </div>
         </Panel>
@@ -308,10 +323,10 @@ export function OverviewSection({
           />
           <div className="space-y-4 p-4">
             <div className="flex items-start gap-3">
-              <ConfidenceRing value={decisions[0].confidence} />
+              <ConfidenceRing value={primaryDecision?.confidence ?? 0} />
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-[#25312c]">{decisions[0].title}</p>
-                <p className="mt-1 text-[11px] leading-5 text-[#747a73]">{decisions[0].impact}</p>
+                <p className="text-xs font-semibold text-[#25312c]">{primaryDecision?.title ?? "暂无待决策"}</p>
+                <p className="mt-1 text-[11px] leading-5 text-[#747a73]">{primaryDecision?.impact ?? "运行完成证据充分的分析后生成建议"}</p>
               </div>
             </div>
             <div className="rounded-md border border-[#e5e6e0] bg-[#f7f7f3] p-3">
@@ -329,10 +344,10 @@ export function OverviewSection({
               最近活动
             </p>
             <div className="space-y-2">
-              {recentActivity.slice(0, 3).map((activity) => (
-                <div key={activity.time} className="flex gap-2 text-[10px] text-[#737972]">
-                  <span className="w-8 shrink-0 font-mono text-[#a0a49e]">{activity.time}</span>
-                  <span className="truncate">{activity.text}</span>
+              {dashboard.recentAudit.slice(0, 3).map((activity) => (
+                <div key={activity.id} className="flex gap-2 text-[10px] text-[#737972]">
+                  <span className="w-14 shrink-0 truncate font-mono text-[#a0a49e]">{activity.action}</span>
+                  <span className="truncate">{activity.entityId}</span>
                 </div>
               ))}
             </div>
@@ -342,7 +357,7 @@ export function OverviewSection({
 
       <div className="mt-4 flex flex-wrap items-center gap-2 text-[10px] text-[#8b9089]">
         <Database size={12} />
-        <span>数据版本 0.18.4</span>
+        <span>{dashboard.artifacts} 个产物指纹</span>
         <span>·</span>
         <ListFilter size={12} />
         <span>模型注册表已同步</span>

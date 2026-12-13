@@ -25,13 +25,55 @@ import { RunsSection } from "@/components/runs-section";
 import { StudioSection } from "@/components/studio-section";
 import {
   AnalysisDialog,
+  AnnotationDialog,
   CommandPalette,
   ImportDialog,
+  ModelDialog,
+  PipelineDialog,
 } from "@/components/workspace-dialogs";
-import { analysisRuns } from "@/lib/demo-data";
-import { checkApiHealth, createRun, fetchRuns, uploadDataset } from "@/lib/api-client";
+import {
+  analysisRuns as demoRuns,
+  annotationTasks as demoAnnotationTasks,
+  capabilities as demoCapabilities,
+  dashboard as demoDashboard,
+  datasets as demoDatasets,
+  decisions as demoDecisions,
+  pipelines as demoPipelines,
+  registeredModels as demoModels,
+} from "@/lib/demo-data";
+import {
+  cancelRun,
+  checkApiHealth,
+  createAnnotationTask,
+  createModel,
+  createPipeline,
+  createRun,
+  executeRun,
+  fetchAnnotationTasks,
+  fetchCapabilities,
+  fetchDashboard,
+  fetchDatasets,
+  fetchDecisions,
+  fetchModels,
+  fetchPipelines,
+  fetchRuns,
+  retryRun,
+  updateAnnotationTask,
+  updateDecision,
+  uploadDataset,
+} from "@/lib/api-client";
 import { sectionTitles, workspaceSections } from "@/lib/sections";
-import type { AnalysisRun, WorkspaceSection } from "@/lib/types";
+import type {
+  AnalysisRun,
+  AnnotationTask,
+  Capabilities,
+  Dashboard,
+  Dataset,
+  Decision,
+  PipelineTemplate,
+  RegisteredModel,
+  WorkspaceSection,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export function WorkspaceShell() {
@@ -42,7 +84,17 @@ export function WorkspaceShell() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [toast, setToast] = useState("");
-  const [runs, setRuns] = useState<AnalysisRun[]>(analysisRuns);
+  const [runs, setRuns] = useState<AnalysisRun[]>(demoRuns);
+  const [datasets, setDatasets] = useState<Dataset[]>(demoDatasets);
+  const [models, setModels] = useState<RegisteredModel[]>(demoModels);
+  const [pipelines, setPipelines] = useState<PipelineTemplate[]>(demoPipelines);
+  const [annotationTasks, setAnnotationTasks] = useState<AnnotationTask[]>(demoAnnotationTasks);
+  const [decisions, setDecisions] = useState<Decision[]>(demoDecisions);
+  const [dashboard, setDashboard] = useState<Dashboard>(demoDashboard);
+  const [capabilities, setCapabilities] = useState<Capabilities>(demoCapabilities);
+  const [annotationOpen, setAnnotationOpen] = useState(false);
+  const [modelOpen, setModelOpen] = useState(false);
+  const [pipelineOpen, setPipelineOpen] = useState(false);
   const [apiStatus, setApiStatus] = useState<"checking" | "online" | "offline">("checking");
 
   const notify = (message: string) => {
@@ -80,24 +132,54 @@ export function WorkspaceShell() {
   useEffect(() => {
     let cancelled = false;
 
-    const sync = async () => {
+    const load = async () => {
       try {
         await checkApiHealth();
-        const remoteRuns = await fetchRuns();
-        if (!cancelled) {
-          setApiStatus("online");
-          setRuns(remoteRuns);
-        }
+        const [remoteRuns, remoteDatasets, remoteModels, remotePipelines, remoteTasks, remoteDecisions, remoteDashboard, remoteCapabilities] = await Promise.all([
+          fetchRuns(),
+          fetchDatasets(),
+          fetchModels(),
+          fetchPipelines(),
+          fetchAnnotationTasks(),
+          fetchDecisions(),
+          fetchDashboard(),
+          fetchCapabilities(),
+        ]);
+        if (cancelled) return;
+        setRuns(remoteRuns);
+        setDatasets(remoteDatasets);
+        setModels(remoteModels);
+        setPipelines(remotePipelines);
+        setAnnotationTasks(remoteTasks);
+        setDecisions(remoteDecisions);
+        setDashboard(remoteDashboard);
+        setCapabilities(remoteCapabilities);
+        setApiStatus("online");
       } catch {
         if (!cancelled) setApiStatus("offline");
       }
     };
 
-    void sync();
+    void load();
     return () => {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!runs.some((run) => run.status === "queued" || run.status === "running")) return;
+    const timer = window.setInterval(() => {
+      void Promise.all([fetchRuns(), fetchDashboard(), fetchDecisions()])
+        .then(([nextRuns, nextDashboard, nextDecisions]) => {
+          setRuns(nextRuns);
+          setDashboard(nextDashboard);
+          setDecisions(nextDecisions);
+          setApiStatus("online");
+        })
+        .catch(() => setApiStatus("offline"));
+    }, 4_000);
+    return () => window.clearInterval(timer);
+  }, [runs]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -109,6 +191,9 @@ export function WorkspaceShell() {
         setCommandOpen(false);
         setImportOpen(false);
         setAnalysisOpen(false);
+        setAnnotationOpen(false);
+        setModelOpen(false);
+        setPipelineOpen(false);
         setNotificationsOpen(false);
         setMobileNavOpen(false);
       }
@@ -117,28 +202,67 @@ export function WorkspaceShell() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  const startRun = async (dataset: string, pipeline: string) => {
-    const nextRun: AnalysisRun = {
-      id: `RUN-${String(249 + runs.length - analysisRuns.length).padStart(4, "0")}`,
-      name: pipeline,
-      model: "SAM 2.1 Hiera-L",
-      dataset,
-      status: "queued",
-      progress: 3,
-      elapsed: "00:00",
-      owner: "ZL",
-    };
-    setRuns((current) => [nextRun, ...current]);
+  const refreshCore = async () => {
+    const [nextRuns, nextDashboard, nextDecisions] = await Promise.all([
+      fetchRuns(),
+      fetchDashboard(),
+      fetchDecisions(),
+    ]);
+    setRuns(nextRuns);
+    setDashboard(nextDashboard);
+    setDecisions(nextDecisions);
+    setApiStatus("online");
+  };
 
+  const startRun = async (payload: {
+    dataset: string;
+    model: string;
+    pipelineId: string;
+    pipelineName: string;
+    prompt?: string;
+  }) => {
+    const remoteRun = await createRun({
+      name: payload.pipelineName,
+      dataset: payload.dataset,
+      model: payload.model,
+      pipelineId: payload.pipelineId,
+      config: payload.prompt ? { prompt: payload.prompt } : {},
+    });
+    setRuns((current) => [remoteRun, ...current]);
+    setApiStatus("online");
     try {
-      const remoteRun = await createRun({ name: pipeline, dataset, model: nextRun.model });
-      setRuns((current) => current.map((run) => (run.id === nextRun.id ? remoteRun : run)));
-      setApiStatus("online");
-      notify(`${pipeline} 已写入运行队列 · ${remoteRun.id}`);
-    } catch {
-      setApiStatus("offline");
-      notify("API 离线，当前运行仅保存在本地视图");
+      await executeRun(remoteRun.id);
+      notify(`${payload.pipelineName} 已启动 · ${remoteRun.id}`);
+    } catch (cause) {
+      notify(cause instanceof Error ? cause.message : "执行启动失败");
     }
+    await refreshCore();
+    return remoteRun;
+  };
+
+  const handleExecute = async (run: AnalysisRun) => {
+    await executeRun(run.id);
+    await refreshCore();
+  };
+  const handleRetry = async (run: AnalysisRun) => {
+    await retryRun(run.id);
+    await refreshCore();
+  };
+  const handleCancel = async (run: AnalysisRun) => {
+    await cancelRun(run.id);
+    await refreshCore();
+  };
+
+  const handleAnnotationUpdate = async (task: AnnotationTask) => {
+    const progress = task.status === "review" ? 90 : task.status === "completed" ? 100 : 55;
+    const updated = await updateAnnotationTask(task.id, { status: task.status, progress });
+    setAnnotationTasks((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+  };
+
+  const handleDecisionUpdate = async (decision: Decision, status: Decision["status"]) => {
+    const updated = await updateDecision(decision.id, status, "Web workspace action");
+    setDecisions((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+    await refreshCore();
   };
 
   const sidebar = (
@@ -181,7 +305,7 @@ export function WorkspaceShell() {
             <span className="block truncate text-[11px] font-medium text-white/86">张磊课题组</span>
             <span className="mt-0.5 flex items-center gap-1.5 text-[8px] uppercase tracking-[0.12em] text-white/36">
               <i className="h-1 w-1 rounded-full bg-[#57b6a8]" />
-              local workspace
+              traceable workspace
             </span>
           </span>
           <ChevronDown size={12} className="text-white/35" />
@@ -213,7 +337,7 @@ export function WorkspaceShell() {
               <span className="text-[11px] font-medium">{item.label}</span>
               {item.id === "runs" && (
                 <span className="ml-auto rounded bg-[#2c5148] px-1.5 py-0.5 font-mono text-[8px] text-[#a8ded3]">
-                  03
+                  {String(runs.length).padStart(2, "0")}
                 </span>
               )}
               {item.id === "decisions" && (
@@ -246,9 +370,9 @@ export function WorkspaceShell() {
             </span>
           </div>
           <p className="mt-2 text-[10px] font-medium text-white/68">
-            {apiStatus === "online" ? "算法服务已连接" : "本地演示模式"}
+            {apiStatus === "online" ? "算法与审计服务已连接" : "离线只读缓存"}
           </p>
-          <p className="mt-1 text-[8px] leading-4 text-white/34">连接 CUDA 或远程节点后启用 SAM2 推理</p>
+          <p className="mt-1 text-[8px] leading-4 text-white/34">执行提供者可替换：CPU、远程 GPU 或本地 CUDA</p>
         </div>
         <div className="mt-2 flex items-center justify-between px-1">
           <button
@@ -404,34 +528,71 @@ export function WorkspaceShell() {
         <main className="mx-auto max-w-[1540px] px-4 py-6 sm:px-6 lg:px-8">
           <OverviewSection
             runs={runs}
+            dashboard={dashboard}
+            datasets={datasets}
+            decisions={decisions}
+            capabilities={capabilities}
             onImport={() => setImportOpen(true)}
             onNewAnalysis={() => setAnalysisOpen(true)}
             onNavigate={navigate}
             notify={notify}
           />
-          <StudioSection notify={notify} />
+          <StudioSection
+            datasets={datasets}
+            models={models}
+            pipelines={pipelines}
+            onExecute={async (payload) => { await startRun(payload); }}
+            notify={notify}
+          />
           <DatasetsSection
+            datasets={datasets}
+            annotationTasks={annotationTasks}
             onImport={() => setImportOpen(true)}
             onNewAnalysis={() => setAnalysisOpen(true)}
+            onCreateAnnotation={() => setAnnotationOpen(true)}
+            onUpdateAnnotation={handleAnnotationUpdate}
             notify={notify}
           />
           <RunsSection
             runs={runs}
             onNewAnalysis={() => setAnalysisOpen(true)}
+            onExecute={handleExecute}
+            onRetry={handleRetry}
+            onCancel={handleCancel}
             notify={notify}
           />
-          <ModelsSection notify={notify} />
-          <PipelinesSection notify={notify} />
-          <DecisionsSection notify={notify} />
+          <ModelsSection
+            models={models}
+            capabilities={capabilities}
+            onRegister={() => setModelOpen(true)}
+            notify={notify}
+          />
+          <PipelinesSection
+            pipelines={pipelines}
+            onCreate={() => setPipelineOpen(true)}
+            onRun={async (pipeline) => {
+              const dataset = datasets[0];
+              const model = models.find((item) => item.provider === pipeline.provider) ?? models[0];
+              if (!dataset || !model) throw new Error("需要至少一个数据集和模型适配器");
+              await startRun({
+                dataset: dataset.sample,
+                model: model.name,
+                pipelineId: pipeline.id,
+                pipelineName: pipeline.name,
+              });
+            }}
+            notify={notify}
+          />
+          <DecisionsSection decisions={decisions} onUpdate={handleDecisionUpdate} notify={notify} />
 
           <footer className="flex flex-col justify-between gap-2 border-t border-[#d5d8d0] py-5 text-[9px] text-[#8b9089] sm:flex-row sm:items-center">
             <span>PolymerScope AI · 材料微观结构智能研发平台</span>
             <div className="flex items-center gap-3">
               <span className="inline-flex items-center gap-1">
                 <FlaskConical size={10} />
-                本地演示数据
+                {apiStatus === "online" ? "API 实时数据" : "离线缓存"}
               </span>
-              <span>v0.1.0</span>
+              <span>v0.2.0</span>
               <span className="inline-flex items-center gap-1">
                 <i className="h-1.5 w-1.5 rounded-full bg-[#0c8f7e]" />
                 审计已开启
@@ -447,6 +608,8 @@ export function WorkspaceShell() {
           onClose={() => setImportOpen(false)}
           onImported={async (files) => {
             const dataset = await uploadDataset(files);
+            setDatasets(await fetchDatasets());
+            setDashboard(await fetchDashboard());
             setApiStatus("online");
             notify(`已导入 ${files.length} 个文件 · ${dataset.id}`);
           }}
@@ -456,7 +619,44 @@ export function WorkspaceShell() {
         <AnalysisDialog
           open={analysisOpen}
           onClose={() => setAnalysisOpen(false)}
-          onStarted={startRun}
+          datasets={datasets}
+          models={models}
+          pipelines={pipelines}
+          onStarted={async (payload) => { await startRun(payload); }}
+        />
+      )}
+      {annotationOpen && (
+        <AnnotationDialog
+          open={annotationOpen}
+          onClose={() => setAnnotationOpen(false)}
+          datasets={datasets}
+          onCreate={async (payload) => {
+            const task = await createAnnotationTask(payload);
+            setAnnotationTasks((current) => [task, ...current]);
+            notify(`标注任务已创建 · ${task.id}`);
+          }}
+        />
+      )}
+      {modelOpen && (
+        <ModelDialog
+          open={modelOpen}
+          onClose={() => setModelOpen(false)}
+          onCreate={async (payload) => {
+            const model = await createModel(payload);
+            setModels((current) => [model, ...current]);
+            notify(`模型已注册 · ${model.name}`);
+          }}
+        />
+      )}
+      {pipelineOpen && (
+        <PipelineDialog
+          open={pipelineOpen}
+          onClose={() => setPipelineOpen(false)}
+          onCreate={async (payload) => {
+            const pipeline = await createPipeline(payload);
+            setPipelines((current) => [pipeline, ...current]);
+            notify(`流水线已创建 · ${pipeline.name}`);
+          }}
         />
       )}
       {commandOpen && (

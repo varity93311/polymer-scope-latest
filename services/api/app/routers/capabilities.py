@@ -3,13 +3,10 @@ import shutil
 
 from fastapi import APIRouter
 
-from app.schemas import CapabilityRead, IntegrationRead
+from app.core.config import settings
+from app.schemas import CapabilityRead, ExecutionProviderRead, IntegrationRead
 
 router = APIRouter(prefix="/capabilities", tags=["capabilities"])
-
-
-def _integration_status(available: bool, default: str) -> str:
-    return "online" if available else default
 
 
 @router.get("", response_model=CapabilityRead)
@@ -26,7 +23,7 @@ async def capabilities() -> CapabilityRead:
                 id="sam2",
                 name="SAM 2.1",
                 category="segmentation",
-                status=_integration_status(gpu_available, "offline"),
+                status="adapter",
                 version="Hiera-L / 224M",
                 repository="facebookresearch/sam2",
             ),
@@ -57,6 +54,33 @@ async def capabilities() -> CapabilityRead:
                 category="metadata-store",
                 status="adapter",
                 repository="postgres/postgres",
+            ),
+        ],
+        execution_providers=[
+            ExecutionProviderRead(
+                id="classical",
+                name="Classical Pore Analyzer",
+                status="available",
+                capabilities=["segmentation", "morphology", "tracking", "quantification"],
+                description="CPU baseline with Otsu thresholding, morphology and region props.",
+            ),
+            ExecutionProviderRead(
+                id="remote-sam2",
+                name="Remote SAM 2 Worker",
+                status="available" if settings.remote_sam2_url else "unconfigured",
+                capabilities=["promptable-segmentation", "video-tracking"],
+                description=(
+                    "HTTP/gRPC GPU worker adapter. Configure POLYMER_SCOPE_REMOTE_SAM2_URL."
+                    if not settings.remote_sam2_url
+                    else f"Configured at {settings.remote_sam2_url}"
+                ),
+            ),
+            ExecutionProviderRead(
+                id="local-sam2",
+                name="Local SAM 2 Worker",
+                status="available" if gpu_available else "unavailable",
+                capabilities=["promptable-segmentation", "video-tracking"],
+                description="CUDA worker backed by the vendored SAM 2.1 repository.",
             ),
         ],
     )

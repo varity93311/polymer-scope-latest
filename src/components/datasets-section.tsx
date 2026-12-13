@@ -10,12 +10,13 @@ import {
   HardDrive,
   LoaderCircle,
   Plus,
+  Tags,
+  UserCheck,
   Search,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Panel, SectionIntro, StatusDot } from "@/components/ui";
-import { datasets as initialDatasets } from "@/lib/demo-data";
-import type { Dataset } from "@/lib/types";
+import type { AnnotationTask, Dataset } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function exportDatasets(rows: Dataset[]) {
@@ -42,26 +43,34 @@ function exportDatasets(rows: Dataset[]) {
 }
 
 export function DatasetsSection({
+  datasets,
+  annotationTasks,
   onImport,
   onNewAnalysis,
+  onCreateAnnotation,
+  onUpdateAnnotation,
   notify,
 }: {
+  datasets: Dataset[];
+  annotationTasks: AnnotationTask[];
   onImport: () => void;
   onNewAnalysis: () => void;
+  onCreateAnnotation: () => void;
+  onUpdateAnnotation: (task: AnnotationTask) => Promise<void>;
   notify: (message: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"all" | "ready" | "processing">("all");
 
   const rows = useMemo(() => {
-    return initialDatasets.filter((dataset) => {
+    return datasets.filter((dataset) => {
       const matchesStatus = status === "all" || dataset.status === status;
       const haystack = `${dataset.id} ${dataset.sample} ${dataset.material} ${dataset.condition}`.toLowerCase();
       return matchesStatus && haystack.includes(query.trim().toLowerCase());
     });
-  }, [query, status]);
+  }, [datasets, query, status]);
 
-  const totalFrames = initialDatasets.reduce((sum, item) => sum + item.frames, 0);
+  const totalFrames = datasets.reduce((sum, item) => sum + item.frames, 0);
 
   return (
     <section id="datasets" className="scroll-mt-24 border-t border-[#d4d6cf] py-12">
@@ -96,9 +105,14 @@ export function DatasetsSection({
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
-          { label: "数据集", value: "03", icon: Database, detail: "2 个就绪 · 1 个处理中" },
+          {
+            label: "数据集",
+            value: String(datasets.length).padStart(2, "0"),
+            icon: Database,
+            detail: `${datasets.filter((item) => item.status === "ready").length} 个就绪 · ${datasets.filter((item) => item.status === "processing").length} 个处理中`,
+          },
           { label: "图像帧", value: totalFrames.toLocaleString(), icon: FileStack, detail: "跨 3 种工艺条件" },
-          { label: "对象存储", value: "82.4 GB", icon: HardDrive, detail: "本地磁盘已用 38%" },
+          { label: "标注任务", value: String(annotationTasks.length).padStart(2, "0"), icon: HardDrive, detail: "任务与标签规范持久化" },
           { label: "最近校验", value: "11:18", icon: CheckCircle2, detail: "全部完整性检查通过" },
         ].map((item) => {
           const Icon = item.icon;
@@ -204,6 +218,62 @@ export function DatasetsSection({
                 <p className="mt-2 text-xs text-[#7d827b]">没有匹配的数据集</p>
               </div>
             </div>
+          )}
+        </div>
+      </Panel>
+      <Panel className="mt-4">
+        <div className="flex flex-col justify-between gap-3 border-b border-[#e5e6e0] px-4 py-3 sm:flex-row sm:items-center">
+          <div>
+            <p className="text-xs font-semibold text-[#2d3832]">人工标注与质量复核</p>
+            <p className="mt-1 text-[10px] text-[#858a83]">标注规范、负责人和进度写入审计链。</p>
+          </div>
+          <button
+            type="button"
+            onClick={onCreateAnnotation}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#153a32] px-3 text-[10px] font-semibold text-white hover:bg-[#1a4a3f]"
+          >
+            <Tags size={12} />
+            创建标注任务
+          </button>
+        </div>
+        <div className="divide-y divide-[#ecece7]">
+          {annotationTasks.map((task) => {
+            const nextStatus = task.status === "open" ? "in_progress" : task.status === "in_progress" ? "review" : "completed";
+            return (
+              <div key={task.id} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-[#edf4f0] text-[#0b796f]">
+                  <UserCheck size={14} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[11px] font-semibold text-[#303b35]">{task.name}</p>
+                  <p className="mt-1 truncate text-[9px] text-[#8b9089]">
+                    {task.id} · {task.assignee} · {task.labelSchema.join(" / ")}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <StatusDot
+                    tone={task.status === "completed" ? "green" : task.status === "review" ? "blue" : "amber"}
+                    label={`${task.status} · ${task.progress}%`}
+                  />
+                  {task.status !== "completed" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void onUpdateAnnotation({ ...task, status: nextStatus })
+                          .then(() => notify(`${task.name} 已推进到 ${nextStatus}`))
+                          .catch(() => notify("标注任务更新失败"));
+                      }}
+                      className="h-7 rounded border border-[#d7dad2] bg-white px-2 text-[9px] font-medium text-[#4f5953] hover:border-[#aeb6ab]"
+                    >
+                      推进
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          {!annotationTasks.length && (
+            <div className="px-4 py-10 text-center text-xs text-[#858a83]">暂无标注任务</div>
           )}
         </div>
       </Panel>

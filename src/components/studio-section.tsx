@@ -33,12 +33,28 @@ const tools = [
   { id: "measure" as StudioTool, label: "测量", icon: Ruler, shortcut: "M" },
 ];
 
-export function StudioSection({ notify }: { notify: (message: string) => void }) {
+import type { Dataset, PipelineTemplate, RegisteredModel } from "@/lib/types";
+export function StudioSection({
+  datasets,
+  models,
+  pipelines,
+  onExecute,
+  notify,
+}: {
+  datasets: Dataset[];
+  models: RegisteredModel[];
+  pipelines: PipelineTemplate[];
+  onExecute: (payload: { dataset: string; model: string; pipelineId: string; pipelineName: string; prompt: string }) => Promise<void>;
+  notify: (message: string) => void;
+}) {
   const [tool, setTool] = useState<StudioTool>("prompt");
   const [showMasks, setShowMasks] = useState(true);
   const [showTracks, setShowTracks] = useState(true);
   const [frame, setFrame] = useState(942);
   const [prompt, setPrompt] = useState("识别当前帧中的全部孔隙边界");
+  const activeDataset = datasets[0];
+  const activePipeline = pipelines.find((item) => item.provider === "classical") ?? pipelines[0];
+  const activeModel = models.find((item) => item.provider === "classical") ?? models[0];
 
   return (
     <section id="studio" className="scroll-mt-24 border-t border-[#d4d6cf] py-12">
@@ -46,7 +62,7 @@ export function StudioSection({ notify }: { notify: (message: string) => void })
         index="02 / IMAGE STUDIO"
         title="图像工作台"
         description="在同一画布中完成提示分割、轨迹校正、形态测量和结果审查，所有编辑写入版本记录。"
-        action={<StatusDot tone="amber" label="演示数据 · GPU 未连接" />}
+        action={<StatusDot tone={activePipeline ? "green" : "amber"} label={activePipeline ? "CPU 基线已连接" : "等待流水线"} />}
       />
 
       <Panel>
@@ -57,7 +73,7 @@ export function StudioSection({ notify }: { notify: (message: string) => void })
                 <ScanLine size={14} />
               </span>
               <div>
-                <p className="text-[11px] font-semibold text-[#27322d]">PEEK-CF-07 / 042</p>
+                <p className="text-[11px] font-semibold text-[#27322d]">{activeDataset?.sample ?? "未选择数据"}</p>
                 <p className="font-mono text-[9px] text-[#8b9089]">2480 × 2048 · OME-TIFF</p>
               </div>
             </div>
@@ -66,7 +82,7 @@ export function StudioSection({ notify }: { notify: (message: string) => void })
               type="button"
               className="inline-flex items-center gap-1 text-[10px] font-medium text-[#69706a] hover:text-[#1d2823]"
             >
-              SAM 2.1 Hiera-L
+              {activeModel?.name ?? "Classical Pore Analyzer"}
               <ChevronDown size={11} />
             </button>
           </div>
@@ -226,7 +242,21 @@ export function StudioSection({ notify }: { notify: (message: string) => void })
                 />
                 <button
                   type="button"
-                  onClick={() => notify("已提交提示分割任务，等待本地推理服务")}
+                  onClick={() => {
+                    if (!activeDataset || !activePipeline || !activeModel) {
+                      notify("请先准备数据集、模型和流水线");
+                      return;
+                    }
+                    void onExecute({
+                      dataset: activeDataset.sample,
+                      model: activeModel.name,
+                      pipelineId: activePipeline.id,
+                      pipelineName: activePipeline.name,
+                      prompt,
+                    })
+                      .then(() => notify("提示已写入运行配置并创建可追溯任务"))
+                      .catch((cause: unknown) => notify(cause instanceof Error ? cause.message : "任务创建失败"));
+                  }}
                   className="mt-2 inline-flex h-8 w-full items-center justify-center gap-2 rounded-md bg-[#153a32] text-[10px] font-semibold text-white hover:bg-[#1a4a3f]"
                 >
                   <Sparkles size={12} />
@@ -239,7 +269,7 @@ export function StudioSection({ notify }: { notify: (message: string) => void })
                   图层
                 </p>
                 <div className="space-y-2 rounded-md border border-[#e1e2dd] bg-white p-3">
-                  <Toggle checked={showMasks} onChange={setShowMasks} label="孔隙掩膜 · 1,842" />
+                  <Toggle checked={showMasks} onChange={setShowMasks} label="孔隙掩膜 · 运行后生成" />
                   <Toggle checked={showTracks} onChange={setShowTracks} label="运动轨迹 · 326" />
                   <div className="flex items-center justify-between text-[11px] text-[#616761]">
                     <span className="inline-flex items-center gap-2">
@@ -272,7 +302,7 @@ export function StudioSection({ notify }: { notify: (message: string) => void })
 
               <div className="flex items-start gap-2 rounded-md border border-[#ead7bb] bg-[#fbf5ea] p-3 text-[10px] leading-4 text-[#8b642f]">
                 <CircleAlert size={13} className="mt-0.5 shrink-0" />
-                GPU 服务未连接。当前演示画布使用本地渲染，真实推理需安装 CUDA 或连接远程计算节点。
+                当前 Canvas 为交互预览。执行后会生成真实掩膜、指标、轨迹和 provenance artifact。
               </div>
             </div>
           </div>
@@ -285,7 +315,7 @@ export function StudioSection({ notify }: { notify: (message: string) => void })
               画布 100%
             </span>
             <span>帧 {frame}</span>
-            <span>实例 1,842</span>
+            <span>提供者 {activePipeline?.provider ?? "classical"}</span>
           </div>
           <span className="font-mono text-[#92968f]">{tool.toUpperCase()} MODE</span>
         </div>

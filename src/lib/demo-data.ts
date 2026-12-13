@@ -1,11 +1,22 @@
-import type { AnalysisRun, Dataset, Decision, ModelCard } from "@/lib/types";
+import type {
+  AnalysisRun,
+  AnnotationTask,
+  Capabilities,
+  Dashboard,
+  Dataset,
+  Decision,
+  PipelineTemplate,
+  RegisteredModel,
+} from "@/lib/types";
+
+const now = new Date().toISOString();
 
 export const metrics = [
   {
     label: "原始图像",
     value: "12,480",
     unit: "帧",
-    delta: "+8.2%",
+    delta: "API 数据",
     trend: "up" as const,
     icon: "frames",
   },
@@ -13,7 +24,7 @@ export const metrics = [
     label: "孔隙实例",
     value: "48,392",
     unit: "个",
-    delta: "+12.6%",
+    delta: "API 数据",
     trend: "up" as const,
     icon: "pores",
   },
@@ -21,7 +32,7 @@ export const metrics = [
     label: "活跃模型",
     value: "04",
     unit: "个",
-    delta: "+1",
+    delta: "API 数据",
     trend: "up" as const,
     icon: "models",
   },
@@ -29,7 +40,7 @@ export const metrics = [
     label: "数据可追溯率",
     value: "100",
     unit: "%",
-    delta: "稳定",
+    delta: "API 数据",
     trend: "flat" as const,
     icon: "trace",
   },
@@ -44,7 +55,7 @@ export const datasets: Dataset[] = [
     frames: 2480,
     size: "38.4 GB",
     status: "ready",
-    updatedAt: "12 分钟前",
+    updatedAt: "演示缓存",
   },
   {
     id: "DS-PI-019",
@@ -54,7 +65,7 @@ export const datasets: Dataset[] = [
     frames: 1860,
     size: "26.8 GB",
     status: "processing",
-    updatedAt: "35 分钟前",
+    updatedAt: "演示缓存",
   },
   {
     id: "DS-PPS-008",
@@ -64,100 +75,144 @@ export const datasets: Dataset[] = [
     frames: 1120,
     size: "17.2 GB",
     status: "ready",
-    updatedAt: "2 小时前",
+    updatedAt: "演示缓存",
   },
 ];
 
 export const analysisRuns: AnalysisRun[] = [
   {
-    id: "RUN-0248",
+    id: "RUN-DEMO-0248",
     name: "孔隙分割与形态测量",
-    model: "SAM 2.1 Hiera-L",
+    model: "Classical Pore Analyzer",
     dataset: "PEEK-CF-07",
-    status: "running",
-    progress: 76,
-    elapsed: "08:42",
-    owner: "ZL",
-  },
-  {
-    id: "RUN-0247",
-    name: "多目标轨迹一致性校正",
-    model: "TrackMate Adapter",
-    dataset: "PI-HP-12",
     status: "queued",
-    progress: 18,
+    progress: 0,
     elapsed: "00:00",
-    owner: "YX",
-  },
-  {
-    id: "RUN-0246",
-    name: "孔洞等效直径回归",
-    model: "Small-Data Ensemble",
-    dataset: "PPS-GF-03",
-    status: "completed",
-    progress: 100,
-    elapsed: "12:19",
     owner: "ZL",
+    config: {},
   },
 ];
 
-export const modelCards: ModelCard[] = [
+export const registeredModels: RegisteredModel[] = [
   {
-    name: "SAM 2.1",
-    vendor: "Meta FAIR",
+    id: "MDL-CLASSICAL-PORE",
+    name: "Classical Pore Analyzer",
+    provider: "classical",
+    version: "1.0.0",
+    status: "available",
+    repository: "scikit-image/scikit-image",
+    license: "BSD-3-Clause",
+    capability: "Otsu segmentation, morphology, tracking and quantification",
+    config: {},
+    createdAt: now,
+  },
+  {
+    id: "MDL-SAM2-HIERA-L",
+    name: "SAM 2.1 Hiera-L",
+    provider: "remote-sam2",
+    version: "2.1 / 224M",
+    status: "adapter",
     repository: "facebookresearch/sam2",
-    capability: "可提示分割 / 视频跟踪",
-    version: "Hiera-L · 224M",
-    status: "offline",
-    color: "teal",
+    license: "Apache-2.0",
+    capability: "Promptable segmentation and video object tracking",
+    config: {},
+    createdAt: now,
   },
+];
+
+export const pipelines: PipelineTemplate[] = [
   {
-    name: "Napari",
-    vendor: "Napari",
-    repository: "napari/napari",
-    capability: "多维科学图像可视化",
-    version: "Desktop bridge",
-    status: "adapter",
-    color: "blue",
+    id: "PIPE-CLASSICAL-PORE",
+    name: "Classical Pore Morphology",
+    version: "1.0.0",
+    description: "CPU image segmentation, morphology, tracking and metrics.",
+    provider: "classical",
+    status: "active",
+    steps: [
+      { id: "load", name: "Image loading", provider: "Pillow" },
+      { id: "segment", name: "Otsu segmentation", provider: "scikit-image" },
+      { id: "track", name: "Centroid tracking", provider: "numpy" },
+    ],
+    checks: ["readable-input", "artifact-checksum", "provenance"],
+    createdAt: now,
   },
+];
+
+export const annotationTasks: AnnotationTask[] = [
   {
-    name: "MLflow",
-    vendor: "LF AI & Data",
-    repository: "mlflow/mlflow",
-    capability: "实验记录 / 模型注册",
-    version: "Tracking adapter",
-    status: "adapter",
-    color: "amber",
-  },
-  {
-    name: "Optuna",
-    vendor: "Optuna",
-    repository: "optuna/optuna",
-    capability: "工艺参数 / 超参数优化",
-    version: "Decision engine",
-    status: "online",
-    color: "rose",
+    id: "ANN-PEEK-BASELINE",
+    datasetId: "DS-PEEK-042",
+    name: "PEEK 孔隙边界基线标注",
+    status: "in_progress",
+    assignee: "YX",
+    progress: 42,
+    instructions: "标注孔隙边界，并区分孔隙、气泡与成像伪影。",
+    labelSchema: ["pore", "bubble", "artifact"],
+    createdAt: now,
+    updatedAt: now,
   },
 ];
 
 export const decisions: Decision[] = [
   {
+    id: "DEC-TEMP-WINDOW",
     title: "收窄退火温度窗口",
     description:
-      "基于当前 3 组工艺条件与孔隙演化曲线，建议将下一轮退火温度控制在 380–384°C，以降低孔径尾部分布。",
+      "该建议是离线演示缓存。连接 API 后，所有决策都会引用真实运行、产物和审计事件。",
     confidence: 0.84,
-    impact: "预计大孔比例下降 11–16%",
-    evidence: ["24,600 个孔隙实例", "4 组完整时间序列", "特征重要性稳定"],
+    impact: "目标：降低大孔尾部比例",
+    status: "proposed",
+    evidence: ["离线演示缓存", "等待真实运行证据", "需要专家复核"],
+    experiment: { temperature_c: [380, 384], pressure_mpa: 18, hold_min: 30 },
+    sourceRunIds: [],
+    createdAt: now,
+    updatedAt: now,
   },
   {
-    title: "补做 2 组压力对照",
-    description:
-      "压力与气泡合并率的交互项仍存在 0.19 的不确定性。建议在 16 与 20 MPa 下各补一组短时实验。",
+    id: "DEC-PRESSURE-GAP",
+    title: "补做压力对照实验",
+    description: "主动学习模块需要真实训练集。先补齐压力对照组，再评估交互项不确定性。",
     confidence: 0.71,
-    impact: "预计决策置信度提升至 0.88",
-    evidence: ["主动学习评分 0.91", "参数空间覆盖不足", "无模型外推风险"],
+    impact: "优先补足参数空间覆盖",
+    status: "proposed",
+    evidence: ["参数空间缺口", "低样本不确定性", "实验设计建议"],
+    experiment: { pressure_mpa: [16, 20], replicates: 1 },
+    sourceRunIds: [],
+    createdAt: now,
+    updatedAt: now,
   },
 ];
+
+export const capabilities: Capabilities = {
+  gpuAvailable: false,
+  dockerAvailable: false,
+  pythonVersion: "API offline",
+  executionProviders: [
+    {
+      id: "classical",
+      name: "Classical Pore Analyzer",
+      status: "available",
+      capabilities: ["segmentation", "morphology", "tracking", "quantification"],
+      description: "CPU baseline.",
+    },
+  ],
+  integrations: [],
+};
+
+export const dashboard: Dashboard = {
+  datasets: datasets.length,
+  frames: datasets.reduce((sum, item) => sum + item.frames, 0),
+  runs: analysisRuns.length,
+  completedRuns: 0,
+  activeModels: registeredModels.length,
+  pendingDecisions: decisions.length,
+  artifacts: 0,
+  annotationTasks: annotationTasks.length,
+  traceabilityRatio: 0,
+  latestRuns: analysisRuns,
+  latestDecisions: decisions,
+  recentAudit: [],
+};
 
 export const poreDistribution = [
   { range: "0–4", count: 1840, baseline: 1520 },
@@ -170,8 +225,8 @@ export const poreDistribution = [
 ];
 
 export const recentActivity = [
-  { time: "11:42", text: "RUN-0248 完成第 1,880 帧分割", type: "run" },
-  { time: "11:36", text: "模型注册表同步 SAM 2.1 Hiera-L", type: "model" },
-  { time: "11:18", text: "DS-PEEK-042 完成质量检查", type: "data" },
-  { time: "10:54", text: "决策引擎生成 2 条实验建议", type: "decision" },
+  { time: "11:42", text: "运行状态与产物同步", type: "run" },
+  { time: "11:36", text: "模型注册表同步", type: "model" },
+  { time: "11:18", text: "数据完整性检查", type: "data" },
+  { time: "10:54", text: "决策证据链更新", type: "decision" },
 ];

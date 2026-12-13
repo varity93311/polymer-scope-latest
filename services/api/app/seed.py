@@ -1,12 +1,19 @@
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AnalysisRun, Dataset
+from app.models import (
+    AnnotationTask,
+    AuditEvent,
+    Dataset,
+    DecisionRecord,
+    PipelineTemplate,
+    RegisteredModel,
+)
+from app.services.common import encode_json
 
 
 async def seed_demo_data(session: AsyncSession) -> None:
-    dataset_count = await session.scalar(select(func.count()).select_from(Dataset))
-    if not dataset_count:
+    if not await _has_rows(session, Dataset):
         session.add_all(
             [
                 Dataset(
@@ -17,6 +24,7 @@ async def seed_demo_data(session: AsyncSession) -> None:
                     frames=2480,
                     size="38.4 GB",
                     status="ready",
+                    notes="演示元数据；导入真实文件后由分析运行产生可追溯产物。",
                 ),
                 Dataset(
                     id="DS-PI-019",
@@ -26,6 +34,7 @@ async def seed_demo_data(session: AsyncSession) -> None:
                     frames=1860,
                     size="26.8 GB",
                     status="processing",
+                    notes="演示元数据；等待原始观测文件接入。",
                 ),
                 Dataset(
                     id="DS-PPS-008",
@@ -35,45 +44,206 @@ async def seed_demo_data(session: AsyncSession) -> None:
                     frames=1120,
                     size="17.2 GB",
                     status="ready",
+                    notes="演示元数据；导入真实文件后由分析运行产生可追溯产物。",
                 ),
             ]
         )
 
-    run_count = await session.scalar(select(func.count()).select_from(AnalysisRun))
-    if not run_count:
+    if not await _has_rows(session, RegisteredModel):
         session.add_all(
             [
-                AnalysisRun(
-                    id="RUN-0248",
-                    name="孔隙分割与形态测量",
-                    model="SAM 2.1 Hiera-L",
-                    dataset="PEEK-CF-07",
-                    status="running",
-                    progress=76,
-                    elapsed="08:42",
-                    owner="ZL",
+                RegisteredModel(
+                    id="MDL-CLASSICAL-PORE",
+                    name="Classical Pore Analyzer",
+                    provider="classical",
+                    version="1.0.0",
+                    status="available",
+                    repository="scikit-image/scikit-image",
+                    license="BSD-3-Clause",
+                    capability="Otsu segmentation, morphology, tracking and quantification",
+                    config_json=encode_json({"min_area_px": 36, "max_frames": 24}),
                 ),
-                AnalysisRun(
-                    id="RUN-0247",
-                    name="多目标轨迹一致性校正",
-                    model="TrackMate Adapter",
-                    dataset="PI-HP-12",
-                    status="queued",
-                    progress=18,
-                    elapsed="00:00",
-                    owner="YX",
+                RegisteredModel(
+                    id="MDL-SAM2-HIERA-L",
+                    name="SAM 2.1 Hiera-L",
+                    provider="remote-sam2",
+                    version="2.1 / 224M",
+                    status="adapter",
+                    repository="facebookresearch/sam2",
+                    license="Apache-2.0",
+                    capability="Promptable segmentation and video object tracking",
+                    config_json=encode_json(
+                        {
+                            "upstream": "third_party/sam2",
+                            "requires": "remote GPU worker or local CUDA",
+                        }
+                    ),
                 ),
-                AnalysisRun(
-                    id="RUN-0246",
-                    name="孔洞等效直径回归",
-                    model="Small-Data Ensemble",
-                    dataset="PPS-GF-03",
-                    status="completed",
-                    progress=100,
-                    elapsed="12:19",
-                    owner="ZL",
+                RegisteredModel(
+                    id="MDL-LIGHTGBM-STRUCTURE",
+                    name="Structure-Property Ensemble",
+                    provider="lightgbm",
+                    version="adapter",
+                    status="planned",
+                    repository="microsoft/LightGBM",
+                    license="MIT",
+                    capability="Small-data multi-target property prediction",
+                    config_json=encode_json({"training_data_minimum": 62}),
                 ),
             ]
+        )
+
+    if not await _has_rows(session, PipelineTemplate):
+        session.add_all(
+            [
+                PipelineTemplate(
+                    id="PIPE-CLASSICAL-PORE",
+                    name="Classical Pore Morphology",
+                    version="1.0.0",
+                    description=(
+                        "Runs real CPU image segmentation, morphology, tracking and metrics."
+                    ),
+                    provider="classical",
+                    status="active",
+                    steps_json=encode_json(
+                        [
+                            {"id": "load", "name": "Image loading", "provider": "Pillow"},
+                            {
+                                "id": "segment",
+                                "name": "Otsu segmentation",
+                                "provider": "scikit-image",
+                            },
+                            {"id": "track", "name": "Centroid tracking", "provider": "numpy"},
+                            {
+                                "id": "quantify",
+                                "name": "Morphology metrics",
+                                "provider": "scikit-image",
+                            },
+                        ]
+                    ),
+                    checks_json=encode_json(
+                        ["readable-input", "non-empty-mask", "artifact-checksum", "provenance"]
+                    ),
+                ),
+                PipelineTemplate(
+                    id="PIPE-SAM2-SEGMENT",
+                    name="SAM 2 Segmentation",
+                    version="2.1.0",
+                    description=(
+                        "Promptable segmentation through a configured remote or CUDA worker."
+                    ),
+                    provider="remote-sam2",
+                    status="adapter",
+                    steps_json=encode_json(
+                        [
+                            {"id": "load", "name": "Frame decode", "provider": "Pillow"},
+                            {"id": "segment", "name": "SAM 2.1", "provider": "remote-sam2"},
+                        ]
+                    ),
+                    checks_json=encode_json(["prompt-present", "worker-health", "mask-quality"]),
+                ),
+                PipelineTemplate(
+                    id="PIPE-SAM2-TRACK",
+                    name="SAM 2 Track and Quantify",
+                    version="2.1.0",
+                    description="Video tracking followed by morphology and lineage quantification.",
+                    provider="remote-sam2",
+                    status="adapter",
+                    steps_json=encode_json(
+                        [
+                            {"id": "segment", "name": "SAM 2.1", "provider": "remote-sam2"},
+                            {"id": "track", "name": "Memory tracking", "provider": "SAM 2.1"},
+                            {"id": "quantify", "name": "Morphology", "provider": "scikit-image"},
+                        ]
+                    ),
+                    checks_json=encode_json(
+                        ["worker-health", "track-continuity", "object-count", "metrics-schema"]
+                    ),
+                ),
+            ]
+        )
+
+    if not await _has_rows(session, AnnotationTask):
+        session.add_all(
+            [
+                AnnotationTask(
+                    id="ANN-PEEK-BASELINE",
+                    dataset_id="DS-PEEK-042",
+                    name="PEEK 孔隙边界基线标注",
+                    status="in_progress",
+                    assignee="YX",
+                    progress=42,
+                    instructions="标注孔隙边界，并区分孔隙、气泡与成像伪影。",
+                    label_schema_json=encode_json(["pore", "bubble", "artifact"]),
+                ),
+                AnnotationTask(
+                    id="ANN-PPS-REVIEW",
+                    dataset_id="DS-PPS-008",
+                    name="PPS 合并事件复核",
+                    status="review",
+                    assignee="ZL",
+                    progress=78,
+                    instructions="复核帧间合并与分裂事件，保留轨迹 ID 连续性。",
+                    label_schema_json=encode_json(["merge", "split", "track-break"]),
+                ),
+            ]
+        )
+
+    if not await _has_rows(session, DecisionRecord):
+        session.add_all(
+            [
+                DecisionRecord(
+                    id="DEC-TEMP-WINDOW",
+                    title="收窄退火温度窗口",
+                    description=(
+                        "当前建议来自演示基线，不能替代真实模型结果。接入完整时间序列后，"
+                        "应基于特征重要性和不确定性重新计算工艺窗口。"
+                    ),
+                    confidence=0.84,
+                    impact="目标：降低大孔尾部比例",
+                    status="proposed",
+                    evidence_json=encode_json(["演示基线建议", "等待真实运行证据", "需要专家复核"]),
+                    experiment_json=encode_json(
+                        {"temperature_c": [380, 384], "pressure_mpa": 18, "hold_min": 30}
+                    ),
+                    source_run_ids_json="[]",
+                ),
+                DecisionRecord(
+                    id="DEC-PRESSURE-GAP",
+                    title="补做压力对照实验",
+                    description=(
+                        "主动学习模块尚未接入真实训练集。建议先补齐 16 MPa 与 20 MPa "
+                        "两组对照，再估计压力与气泡合并率的交互项。"
+                    ),
+                    confidence=0.71,
+                    impact="优先补足参数空间覆盖",
+                    status="proposed",
+                    evidence_json=encode_json(["参数空间缺口", "低样本不确定性", "实验设计建议"]),
+                    experiment_json=encode_json(
+                        {"pressure_mpa": [16, 20], "replicates": 1, "mode": "short-sequence"}
+                    ),
+                    source_run_ids_json="[]",
+                ),
+            ]
+        )
+
+    if not await _has_rows(session, AuditEvent):
+        session.add(
+            AuditEvent(
+                id="AUD-000001",
+                entity_type="workspace",
+                entity_id="POLYMER-SCOPE",
+                action="workspace.bootstrapped",
+                actor="system",
+                detail_json=encode_json(
+                    {"providers": ["classical", "remote-sam2", "local-sam2"]}
+                ),
+            )
         )
 
     await session.commit()
+
+
+async def _has_rows(session: AsyncSession, model: type[object]) -> bool:
+    count = await session.scalar(select(func.count()).select_from(model))
+    return bool(count)
