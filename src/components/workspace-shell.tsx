@@ -220,13 +220,17 @@ export function WorkspaceShell() {
     pipelineId: string;
     pipelineName: string;
     prompt?: string;
+    config?: Record<string, unknown>;
   }) => {
     const remoteRun = await createRun({
       name: payload.pipelineName,
       dataset: payload.dataset,
       model: payload.model,
       pipelineId: payload.pipelineId,
-      config: payload.prompt ? { prompt: payload.prompt } : {},
+      config: {
+        ...(payload.config ?? {}),
+        ...(payload.prompt ? { prompt: payload.prompt } : {}),
+      },
     });
     setRuns((current) => [remoteRun, ...current]);
     setApiStatus("online");

@@ -12,15 +12,17 @@ Status: complete.
 
 ## Phase 1: real SAM2 worker
 
-Status: blocked by GPU host.
+Status: implementation complete; real GPU acceptance pending.
 
 Acceptance criteria:
 
-- SAM2 worker consumes a run ID from the API
+- API routes SAM2 runs to a versioned remote worker endpoint
 - Tiny and large checkpoints are selectable
-- Point, box, and automatic mask prompts work
+- Automatic mask generation returns aligned masks for every requested frame
+- Point and box prompt APIs are exposed for annotation-driven refinement
 - Masks, track IDs, metrics, logs, and environment are written as artifacts
 - A failed run preserves logs and can be replayed
+- A real labelled microscopy sequence passes segmentation and tracking acceptance on the target GPU
 
 ## Phase 2: annotation loop
 
@@ -31,8 +33,10 @@ Acceptance criteria:
 
 ## Phase 3: scientific visualization and 3D
 
+Status: browser 3D pore-network slice complete.
+
 - Napari bridge for desktop inspection
-- Browser 3D pore reconstruction with VTK.js or equivalent
+- Browser 3D pore graph with physical centroids, diameters, and connectivity
 - Cross-section, volume, diameter, sphericity, and connectivity views
 
 ## Phase 4: modelling and MLOps

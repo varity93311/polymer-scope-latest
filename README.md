@@ -8,6 +8,9 @@
 - FastAPI + SQLAlchemy + SQLite 本地算法服务
 - 数据集导入、SHA-256 指纹、运行记录和 `api online/offline` 状态
 - SAM2 源码以 Git submodule 固定在 `third_party/sam2`，业务平台独立于上游代码
+- 时序孔隙分割、轨迹关联、`birth/death/merge/split` 谱系事件和变化率
+- Z-stack 3D 连通域、物理标定球度、孔隙网络和 Three.js 浏览器检查
+- replaceable remote SAM2 worker：`POST /v1/segment` 返回掩膜、模型来源和输入指纹
 - 桌面端和移动端 Playwright 验收
 
 ## Architecture
@@ -21,8 +24,8 @@ FastAPI control plane
   |-- local object storage with checksums
   |-- run and capability contracts
   v
-Replaceable workers (planned)
-  |-- SAM2 segmentation and tracking
+Replaceable workers
+  |-- SAM2 segmentation and tracking (local or remote GPU)
   |-- TrackMate / scikit-image quantification
   |-- MLflow experiment tracking
   |-- Prefect orchestration
@@ -74,6 +77,29 @@ Or open this folder in VS Code and run the task `Full stack: PolymerScope`.
 - API health: `http://127.0.0.1:8000/health`
 - Vision worker health: `http://127.0.0.1:8100/health`
 
+## Remote SAM2 worker
+
+The control plane routes `PIPE-SAM2-SEGMENT` to the remote worker when these API settings are present:
+
+```dotenv
+POLYMER_SCOPE_REMOTE_SAM2_URL=https://your-gpu-worker.example
+POLYMER_SCOPE_REMOTE_SAM2_TOKEN=replace-with-a-long-random-token
+POLYMER_SCOPE_REMOTE_SAM2_TIMEOUT_SECONDS=600
+```
+
+On the GPU host, install the inference extra and point the worker at the checkpoint:
+
+```powershell
+cd services/vision
+uv sync --extra inference
+$env:POLYMER_SCOPE_DEVICE="cuda"
+$env:POLYMER_SCOPE_SAM2_CHECKPOINT="D:\models\sam2.1_hiera_large.pt"
+$env:POLYMER_SCOPE_WORKER_TOKEN="replace-with-a-long-random-token"
+uv run uvicorn app.main:app --host 0.0.0.0 --port 8100
+```
+
+`GET /health` reports `source-ready` until both PyTorch/SAM2 dependencies and the checkpoint are available. A production deployment must terminate TLS at the worker or an ingress proxy and keep the token outside Git.
+
 ## Verification
 
 ```powershell
@@ -89,9 +115,11 @@ uv run ruff check .
 uv run pytest -q
 ```
 
-## Environment limits
+## Deployment profiles
 
-This machine currently has no NVIDIA GPU, CUDA runtime, Docker, or usable WSL. The product and control plane run locally, but real SAM2 inference cannot be called until a CUDA host or remote GPU worker is provided.
+The product has two first-class inference profiles: a local CUDA worker and a remote GPU worker over the versioned ZIP contract. Classical and 3D analysis remain CPU-capable for workflow validation. Production quality is not inferred from development-machine hardware; it is measured against the target GPU host and real microscopy sequences.
+
+Real SAM2 acceptance still requires a GPU endpoint or host, the selected checkpoint, and representative annotated frames. The platform never reports a synthetic fallback as a real SAM2 result.
 
 ## Documents
 

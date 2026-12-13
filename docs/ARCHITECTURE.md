@@ -35,7 +35,9 @@ Local mode uses SQLite plus `services/api/data/storage`. Production mode targets
 
 ### Worker plane
 
-The SAM2 repository at `third_party/sam2` is a pinned Git submodule. The replaceable worker in `services/vision` consumes a run job, materializes frames, calls `SAM2VideoPredictor` or a fine-tuned model, writes masks and tracks, and reports progress through the API.
+The SAM2 repository at `third_party/sam2` is a pinned Git submodule. The replaceable worker in `services/vision` exposes a versioned HTTP boundary: the API uploads a bounded ZIP of source images, the worker calls `SAM2AutomaticMaskGenerator`, and the worker returns `masks.tiff`, `summary.json`, and `provenance.json` as one result bundle. The API then performs lineage tracking and writes the same artifacts as the classical provider.
+
+Both sides apply the same `max_frames` and `max_image_dimension` contract before inference. The worker rejects missing dependencies or checkpoints with HTTP 503 instead of returning fabricated output. Production transport uses a worker token and TLS ingress.
 
 ## Critical contracts
 
@@ -51,6 +53,7 @@ Decision(id, evidence_refs, recommendation, uncertainty, experiment_plan)
 - TypeScript strict mode and ESLint
 - Ruff and pytest for the API
 - Playwright desktop and mobile smoke tests
+- Remote worker contract tests for mask shape, frame count, artifact checksums, and failure modes
 - Canvas pixel checks for scientific visualization
 - Production build required before release
 - No unpinned production dependency upgrades

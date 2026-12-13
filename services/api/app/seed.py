@@ -126,6 +126,40 @@ async def seed_demo_data(session: AsyncSession) -> None:
                     ),
                 ),
                 PipelineTemplate(
+                    id="PIPE-CLASSICAL-ZSTACK",
+                    name="Classical Z-stack Pore Network",
+                    version="1.0.0",
+                    description=(
+                        "Runs 3D connected-component reconstruction, physical calibration, "
+                        "sphericity and pore-network analysis on image slices."
+                    ),
+                    provider="classical",
+                    status="active",
+                    steps_json=encode_json(
+                        [
+                            {"id": "load", "name": "Slice loading", "provider": "Pillow"},
+                            {
+                                "id": "reconstruct-3d",
+                                "name": "3D connected components",
+                                "provider": "scikit-image",
+                            },
+                            {
+                                "id": "network",
+                                "name": "Pore network",
+                                "provider": "numpy",
+                            },
+                        ]
+                    ),
+                    checks_json=encode_json(
+                        [
+                            "slice-stack-complete",
+                            "physical-calibration",
+                            "volume-schema",
+                            "artifact-checksum",
+                        ]
+                    ),
+                ),
+                PipelineTemplate(
                     id="PIPE-SAM2-SEGMENT",
                     name="SAM 2 Segmentation",
                     version="2.1.0",

@@ -205,6 +205,12 @@ export function ImportDialog({
   );
 }
 
+type AnalysisMode = "time_series" | "z_stack";
+
+function analysisModeForPipeline(pipeline: PipelineTemplate): AnalysisMode {
+  return pipeline.steps.some((step) => step.id === "reconstruct-3d") ? "z_stack" : "time_series";
+}
+
 export function AnalysisDialog({
   open,
   onClose,
@@ -223,14 +229,25 @@ export function AnalysisDialog({
     model: string;
     pipelineId: string;
     pipelineName: string;
+    config?: Record<string, unknown>;
   }) => Promise<void>;
 }) {
   const defaultPipeline =
-    pipelines.find((item) => item.provider === "classical" && item.status === "active") ?? pipelines[0];
+    pipelines.find((item) => item.id === "PIPE-CLASSICAL-PORE") ??
+    pipelines.find(
+      (item) =>
+        item.provider === "classical" &&
+        item.status === "active" &&
+        !item.steps.some((step) => step.id === "reconstruct-3d"),
+    ) ??
+    pipelines[0];
   const defaultModel = models.find((item) => item.provider === defaultPipeline?.provider) ?? models[0];
   const [dataset, setDataset] = useState(datasets[0]?.sample ?? "");
   const [pipelineId, setPipelineId] = useState(defaultPipeline?.id ?? "");
   const [model, setModel] = useState(defaultModel?.name ?? "Classical Pore Analyzer");
+  const [analysisMode, setAnalysisMode] = useState<AnalysisMode>(
+    defaultPipeline ? analysisModeForPipeline(defaultPipeline) : "time_series",
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -254,6 +271,7 @@ export function AnalysisDialog({
             model,
             pipelineId,
             pipelineName: selectedPipeline?.name ?? "Analysis pipeline",
+            config: { analysis_mode: analysisMode },
           })
             .then(onClose)
             .catch((cause: unknown) => {
@@ -287,7 +305,14 @@ export function AnalysisDialog({
             分析流水线
             <select
               value={pipelineId}
-              onChange={(event) => setPipelineId(event.target.value)}
+              onChange={(event) => {
+                const nextId = event.target.value;
+                setPipelineId(nextId);
+                const nextPipeline = pipelines.find((item) => item.id === nextId);
+                if (nextPipeline) setAnalysisMode(analysisModeForPipeline(nextPipeline));
+                const nextModel = models.find((item) => item.provider === nextPipeline?.provider);
+                if (nextModel) setModel(nextModel.name);
+              }}
               className={inputClass}
             >
               {pipelines.map((item) => (
@@ -295,6 +320,29 @@ export function AnalysisDialog({
                   {item.name} · {item.provider}
                 </option>
               ))}
+            </select>
+          </label>
+          <label className={`${labelClass} sm:col-span-2`}>
+            分析模式
+            <select
+              value={analysisMode}
+              onChange={(event) => {
+                const nextMode = event.target.value as AnalysisMode;
+                setAnalysisMode(nextMode);
+                const nextPipeline = pipelines.find((item) =>
+                  nextMode === "z_stack"
+                    ? item.steps.some((step) => step.id === "reconstruct-3d")
+                    : item.provider === "classical" && !item.steps.some((step) => step.id === "reconstruct-3d"),
+                );
+                if (!nextPipeline) return;
+                setPipelineId(nextPipeline.id);
+                const nextModel = models.find((item) => item.provider === nextPipeline.provider);
+                if (nextModel) setModel(nextModel.name);
+              }}
+              className={inputClass}
+            >
+              <option value="time_series">时间序列 · 轨迹与事件</option>
+              <option value="z_stack">Z-stack · 3D 孔隙网络</option>
             </select>
           </label>
           <div className="rounded-md border border-[#e0e2dc] bg-[#f4f5f1] p-3 sm:col-span-2">

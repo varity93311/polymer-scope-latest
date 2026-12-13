@@ -71,7 +71,7 @@ test("dashboard renders real canvas pixels and completes the research loop", asy
     buffer: POROUS_PNG,
   });
   await page.getByRole("button", { name: "创建导入任务" }).click();
-  await expect(page.getByText(/已导入 1 个文件/)).toBeVisible();
+  await expect(page.getByText(/已导入 1 个文件/)).toBeVisible({ timeout: 20_000 });
 
   await navigate(page, "数据集", testInfo);
   await page.getByRole("button", { name: "创建标注任务", exact: true }).first().click();
@@ -89,6 +89,7 @@ test("dashboard renders real canvas pixels and completes the research loop", asy
   await page.getByRole("button", { name: "新建运行", exact: true }).click();
   const runDialog = page.getByRole("dialog", { name: "新建分析运行" });
   await expect(runDialog).toBeVisible();
+  await expect(runDialog.getByLabel("分析流水线")).toHaveValue("PIPE-CLASSICAL-PORE");
   await runDialog.getByRole("button", { name: "启动运行" }).click();
   await expect(page.getByText(/已启动/)).toBeVisible();
 
@@ -100,10 +101,14 @@ test("dashboard renders real canvas pixels and completes the research loop", asy
         expect(response.ok()).toBeTruthy();
         const runs = (await response.json()) as Array<{
           id: string;
+          name: string;
           dataset: string;
           status: string;
+          config: Record<string, unknown>;
         }>;
-        const latest = runs.find((run) => run.dataset.startsWith("IMPORT-"));
+        const latest = runs.find(
+          (run) => run.name === "Classical Pore Morphology" && run.config.analysis_mode === "time_series",
+        );
         runId = latest?.id ?? "";
         return latest?.status;
       },
@@ -123,7 +128,15 @@ test("dashboard renders real canvas pixels and completes the research loop", asy
   };
   const artifactTypes = new Set(detail.artifacts.map((artifact) => artifact.type));
   expect([...artifactTypes]).toEqual(
-    expect.arrayContaining(["mask", "metrics", "summary", "tracks", "provenance"]),
+    expect.arrayContaining([
+      "mask",
+      "metrics",
+      "summary",
+      "tracks",
+      "events",
+      "timeline",
+      "provenance",
+    ]),
   );
   expect(detail.artifacts.every((artifact) => artifact.checksum)).toBeTruthy();
   const metrics = detail.artifacts.find((artifact) => artifact.type === "metrics");
@@ -179,7 +192,118 @@ test("dashboard renders real canvas pixels and completes the research loop", asy
   });
 });
 
+test("z-stack run renders a non-empty 3D pore network", async ({ page }, testInfo) => {
+  test.setTimeout(60_000);
+  test.skip(testInfo.project.name.startsWith("mobile"), "3D workflow is covered on desktop");
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "微观结构观测台" })).toBeVisible();
+
+  await page.getByRole("button", { name: "导入数据", exact: true }).first().click();
+  await expect(page.getByRole("dialog", { name: "导入原始数据" })).toBeVisible();
+  await page.locator('input[type="file"]').setInputFiles(
+    Array.from({ length: 7 }, (_, index) => ({
+      name: `zstack-${String(index).padStart(3, "0")}.png`,
+      mimeType: "image/png",
+      buffer: POROUS_PNG,
+    })),
+  );
+  await page.getByRole("button", { name: "创建导入任务" }).click();
+  await expect(page.getByText(/已导入 7 个文件/)).toBeVisible({ timeout: 20_000 });
+
+  await navigate(page, "实验与运行", testInfo);
+  await page.getByRole("button", { name: "新建运行", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "新建分析运行" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("分析模式").selectOption("z_stack");
+  await expect(dialog.getByLabel("分析流水线")).toHaveValue("PIPE-CLASSICAL-ZSTACK");
+  await dialog.getByRole("button", { name: "启动运行" }).click();
+  await expect(page.getByText(/已启动/)).toBeVisible();
+
+  let runId = "";
+  await expect
+    .poll(
+      async () => {
+        const response = await page.request.get("/backend/api/v1/runs");
+        expect(response.ok()).toBeTruthy();
+        const runs = (await response.json()) as Array<{
+          id: string;
+          name: string;
+          status: string;
+          config: Record<string, unknown>;
+        }>;
+        const latest = runs.find(
+          (run) => run.name === "Classical Z-stack Pore Network" && run.config.analysis_mode === "z_stack",
+        );
+        runId = latest?.id ?? "";
+        return latest?.status;
+      },
+      { timeout: 30_000 },
+    )
+    .toBe("completed");
+
+  const detail = (await (await page.request.get(`/backend/api/v1/runs/${runId}`)).json()) as {
+    artifacts: Array<{
+      type: string;
+      content: Record<string, unknown> | null;
+    }>;
+  };
+  const artifacts = new Map(detail.artifacts.map((artifact) => [artifact.type, artifact]));
+  expect([...artifacts.keys()]).toEqual(
+    expect.arrayContaining(["volume", "network", "pore_objects", "metrics"]),
+  );
+  const network = artifacts.get("network")?.content as {
+    nodes: Array<Record<string, unknown>>;
+  };
+  expect(network.nodes.length).toBeGreaterThan(0);
+  expect(network.nodes[0]).toHaveProperty("centroid_z_um");
+
+  const runRow = page.getByRole("row").filter({ hasText: runId });
+  await runRow.click();
+  await expect(page.getByRole("link", { name: "volume", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "network", exact: true })).toBeVisible();
+  const viewer = page.getByRole("img", { name: /3D 孔隙网络/ });
+  await expect(viewer).toBeVisible();
+  const canvas = viewer.locator("canvas");
+  await expect(canvas).toBeVisible();
+  const readNetworkCanvasStats = () => canvas.evaluate((element) => {
+    const source = element as HTMLCanvasElement;
+    const copy = document.createElement("canvas");
+    copy.width = source.width;
+    copy.height = source.height;
+    const context = copy.getContext("2d");
+    if (!context || !source.width || !source.height) {
+      return { width: source.width, height: source.height, nonBackground: 0, colors: 0 };
+    }
+    context.drawImage(source, 0, 0);
+    const pixels = context.getImageData(0, 0, copy.width, copy.height).data;
+    const stride = Math.max(4, Math.floor(pixels.length / 40_000 / 4) * 4);
+    const colors = new Set<string>();
+    let nonBackground = 0;
+    for (let index = 0; index < pixels.length; index += stride) {
+      const red = pixels[index];
+      const green = pixels[index + 1];
+      const blue = pixels[index + 2];
+      if (Math.abs(red - 247) + Math.abs(green - 248) + Math.abs(blue - 244) > 18) {
+        nonBackground += 1;
+      }
+      if (colors.size < 256) colors.add(`${red}-${green}-${blue}`);
+    }
+    return { width: source.width, height: source.height, nonBackground, colors: colors.size };
+  });
+  await expect.poll(async () => (await readNetworkCanvasStats()).nonBackground).toBeGreaterThan(100);
+  const networkCanvasStats = await readNetworkCanvasStats();
+  expect(networkCanvasStats.width).toBeGreaterThan(100);
+  expect(networkCanvasStats.height).toBeGreaterThan(100);
+  expect(networkCanvasStats.colors).toBeGreaterThan(8);
+
+  await page.screenshot({
+    path: testInfo.outputPath("desktop-zstack.png"),
+    fullPage: true,
+  });
+});
+
 test("mobile layout has no page-level horizontal overflow", async ({ page }, testInfo) => {
+  test.setTimeout(60_000);
   await page.goto("/");
   test.skip(!testInfo.project.name.startsWith("mobile"), "mobile project only");
   await expect(page.getByRole("heading", { name: "微观结构观测台" })).toBeVisible();

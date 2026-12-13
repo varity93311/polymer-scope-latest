@@ -15,6 +15,8 @@ from app.db import session_factory
 from app.models import AnalysisRun, Artifact, Dataset, DecisionRecord, PipelineTemplate
 from app.services.common import encode_json, record_audit
 from app.services.pore_analysis import analyze_dataset, file_sha256
+from app.services.remote_sam2 import analyze_remote_sam2
+from app.services.zstack_analysis import analyze_zstack
 
 
 class ExecutionError(RuntimeError):
@@ -43,9 +45,7 @@ async def execute_run_task(run_id: str) -> None:
 
         try:
             dataset = await session.scalar(
-                select(Dataset).where(
-                    or_(Dataset.sample == run.dataset, Dataset.id == run.dataset)
-                )
+                select(Dataset).where(or_(Dataset.sample == run.dataset, Dataset.id == run.dataset))
             )
             if dataset is None:
                 raise ExecutionError(f"Dataset '{run.dataset}' does not exist")
@@ -57,10 +57,10 @@ async def execute_run_task(run_id: str) -> None:
                 or (pipeline.provider if pipeline else None)
                 or _provider_from_model(run.model)
             )
-            if provider != "classical":
+            if provider not in {"classical", "remote-sam2"}:
                 raise ExecutionError(
-                    f"Execution provider '{provider}' is registered but not configured. "
-                    "Set a remote SAM2 endpoint or install the local CUDA worker."
+                    f"Execution provider '{provider}' is unavailable. Configure remote SAM2 or "
+                    "install the local CUDA worker."
                 )
 
             run.progress = 34
@@ -68,12 +68,26 @@ async def execute_run_task(run_id: str) -> None:
 
             dataset_dir = settings.storage_dir / dataset.id
             output_dir = settings.storage_dir / "runs" / run.id
-            result = await asyncio.to_thread(
-                analyze_dataset,
-                dataset_dir=dataset_dir,
-                output_dir=output_dir,
-                config=config,
-            )
+            analysis_mode = str(config.get("analysis_mode", "time_series"))
+            if provider == "remote-sam2":
+                result = await analyze_remote_sam2(
+                    dataset_dir=dataset_dir,
+                    output_dir=output_dir,
+                    config=config,
+                )
+            else:
+                if analysis_mode == "time_series":
+                    analyzer = analyze_dataset
+                elif analysis_mode == "z_stack":
+                    analyzer = analyze_zstack
+                else:
+                    raise ExecutionError(f"Unsupported analysis mode '{analysis_mode}'")
+                result = await asyncio.to_thread(
+                    analyzer,
+                    dataset_dir=dataset_dir,
+                    output_dir=output_dir,
+                    config=config,
+                )
 
             run.progress = 86
             await session.commit()
@@ -159,6 +173,9 @@ async def _store_artifacts(
         "summary": summary,
         "metrics": metrics,
         "provenance": json.loads(outputs["provenance"].read_text(encoding="utf-8")),
+        "network": json.loads(outputs["network"].read_text(encoding="utf-8"))
+        if "network" in outputs
+        else None,
     }
     for artifact_type, path in outputs.items():
         session.add(
@@ -193,9 +210,7 @@ def _decision_for_run(
 
     title = f"复核 {dataset.sample} 的孔隙结构结果"
     synthetic_note = (
-        "本次输入为明确标记的合成测试图，仅用于验证流程。"
-        if summary.get("synthetic")
-        else ""
+        "本次输入为明确标记的合成测试图，仅用于验证流程。" if summary.get("synthetic") else ""
     )
     description = (
         f"运行 {run.id} 已完成 {summary.get('object_count', 0)} 个孔隙实例分析和 "

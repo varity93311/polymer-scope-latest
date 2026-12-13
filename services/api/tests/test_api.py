@@ -1,9 +1,10 @@
 import io
+import json
 import os
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 os.environ["POLYMER_SCOPE_DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
 os.environ["POLYMER_SCOPE_STORAGE_DIR"] = str(Path("data/test-storage").resolve())
@@ -22,6 +23,19 @@ def _png_bytes() -> bytes:
     data = np.clip(data.astype(np.int16) + rng.normal(0, 4, data.shape), 0, 255)
     buffer = io.BytesIO()
     Image.fromarray(data.astype(np.uint8)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _zstack_bytes(index: int) -> bytes:
+    image = Image.new("L", (72, 72), 210)
+    draw = ImageDraw.Draw(image)
+    radius = 11 - abs(index - 3)
+    draw.ellipse(
+        (36 - radius, 36 - radius, 36 + radius, 36 + radius),
+        fill=25,
+    )
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
     return buffer.getvalue()
 
 
@@ -47,6 +61,7 @@ def test_health_and_seeded_resources() -> None:
         assert pipelines.status_code == 200
         assert {item["id"] for item in pipelines.json()} >= {
             "PIPE-CLASSICAL-PORE",
+            "PIPE-CLASSICAL-ZSTACK",
             "PIPE-SAM2-SEGMENT",
         }
 
@@ -92,7 +107,7 @@ def test_import_create_execute_and_audit() -> None:
         assert body["status"] == "completed"
         assert body["progress"] == 100
         types = {artifact["type"] for artifact in body["artifacts"]}
-        assert {"mask", "metrics", "summary", "tracks", "provenance"} <= types
+        assert {"mask", "metrics", "summary", "tracks", "events", "timeline", "provenance"} <= types
         metrics = next(artifact for artifact in body["artifacts"] if artifact["type"] == "metrics")
         assert metrics["content"]["object_count"] >= 3
         assert metrics["checksum"]
@@ -111,6 +126,137 @@ def test_import_create_execute_and_audit() -> None:
         audit = client.get("/api/v1/audit-events").json()
         actions = {item["action"] for item in audit}
         assert {"run.created", "run.started", "run.completed", "decision.accepted"} <= actions
+
+
+def test_zstack_run_creates_volume_network_and_objects() -> None:
+    with TestClient(app) as client:
+        imported = client.post(
+            "/api/v1/imports",
+            files=[
+                ("files", (f"slice-{index:03d}.png", _zstack_bytes(index), "image/png"))
+                for index in range(7)
+            ],
+            data={"sample": "TEST-ZSTACK", "material": "PEEK", "condition": "Z calibration"},
+        )
+        assert imported.status_code == 201
+        assert imported.json()["frames"] == 7
+
+        created = client.post(
+            "/api/v1/runs",
+            json={
+                "name": "3D connected pore network",
+                "dataset": "TEST-ZSTACK",
+                "model": "Classical Pore Analyzer",
+                "pipeline_id": "PIPE-CLASSICAL-ZSTACK",
+                "config": {
+                    "analysis_mode": "z_stack",
+                    "min_area_px": 12,
+                    "xy_scale_um": 0.5,
+                    "z_scale_um": 1.5,
+                },
+            },
+        )
+        assert created.status_code == 201
+        run_id = created.json()["id"]
+        assert client.post(f"/api/v1/runs/{run_id}/execute").status_code == 200
+
+        detail = client.get(f"/api/v1/runs/{run_id}")
+        assert detail.status_code == 200
+        body = detail.json()
+        assert body["status"] == "completed"
+        artifacts = {artifact["type"]: artifact for artifact in body["artifacts"]}
+        assert {"volume", "network", "pore_objects", "metrics"} <= set(artifacts)
+        assert all(artifact["checksum"] for artifact in artifacts.values())
+        metrics = artifacts["metrics"]["content"]
+        assert metrics["object_count_3d"] >= 1
+        assert metrics["network"]["node_count"] >= 1
+        assert metrics["slice_count"] == 7
+        network = artifacts["network"]["content"]
+        assert len(network["nodes"]) == metrics["network"]["node_count"]
+        assert "centroid_z_um" in network["nodes"][0]
+
+
+def test_remote_sam2_run_routes_through_worker_adapter(monkeypatch) -> None:
+    from app.services import execution as execution_service
+    from app.services.pore_analysis import PoreAnalysisResult
+
+    async def fake_remote_sam2(*, dataset_dir, output_dir, config):
+        assert dataset_dir.is_dir()
+        assert config["pipeline_id"] == "PIPE-SAM2-SEGMENT"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        outputs = {}
+        for artifact_type, filename in {
+            "mask": "mask.png",
+            "overlay": "overlay.png",
+            "metrics": "metrics.json",
+            "summary": "summary.json",
+            "tracks": "tracks.csv",
+            "events": "events.csv",
+            "timeline": "timeline.csv",
+            "provenance": "provenance.json",
+        }.items():
+            path = output_dir / filename
+            path.write_text("artifact", encoding="utf-8")
+            outputs[artifact_type] = path
+        outputs["provenance"].write_text(json.dumps({"provider": "remote-sam2"}), encoding="utf-8")
+        return PoreAnalysisResult(
+            summary={
+                "provider": "remote-sam2",
+                "synthetic": False,
+                "object_count": 1,
+                "track_count": 1,
+            },
+            metrics={"equivalent_diameter_px": {"p90": 8.0}},
+            outputs=outputs,
+        )
+
+    monkeypatch.setattr(execution_service, "analyze_remote_sam2", fake_remote_sam2)
+    with TestClient(app) as client:
+        imported = client.post(
+            "/api/v1/imports",
+            files={"files": ("sam2-frame.png", _png_bytes(), "image/png")},
+            data={"sample": "TEST-SAM2", "material": "PEEK", "condition": "remote worker"},
+        )
+        assert imported.status_code == 201
+        created = client.post(
+            "/api/v1/runs",
+            json={
+                "name": "Remote SAM2 contract run",
+                "dataset": "TEST-SAM2",
+                "model": "SAM 2.1 Hiera-L",
+                "pipeline_id": "PIPE-SAM2-SEGMENT",
+                "config": {"max_frames": 1, "min_area_px": 8},
+            },
+        )
+        run_id = created.json()["id"]
+        assert client.post(f"/api/v1/runs/{run_id}/execute").status_code == 200
+
+        detail = client.get(f"/api/v1/runs/{run_id}").json()
+        assert detail["status"] == "completed"
+        artifacts = {item["type"]: item for item in detail["artifacts"]}
+        assert artifacts["summary"]["content"]["provider"] == "remote-sam2"
+        assert artifacts["provenance"]["content"]["provider"] == "remote-sam2"
+
+
+def test_unknown_analysis_mode_fails_explicitly() -> None:
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/v1/runs",
+            json={
+                "name": "Unsupported analysis mode",
+                "dataset": "DS-PEEK-042",
+                "model": "Classical Pore Analyzer",
+                "pipeline_id": "PIPE-CLASSICAL-PORE",
+                "config": {"analysis_mode": "two_and_a_half_d"},
+            },
+        )
+        run_id = created.json()["id"]
+        assert client.post(f"/api/v1/runs/{run_id}/execute").status_code == 200
+
+        detail = client.get(f"/api/v1/runs/{run_id}").json()
+        assert detail["status"] == "failed"
+        error_artifact = next(item for item in detail["artifacts"] if item["type"] == "error")
+        assert "Unsupported analysis mode" in error_artifact["content"]["message"]
 
 
 def test_annotation_model_and_pipeline_workflows() -> None:

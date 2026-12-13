@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     storage_dir: Path = Path("./data/storage")
     remote_sam2_url: str | None = None
     remote_sam2_token: str | None = None
+    remote_sam2_timeout_seconds: float = 600.0
+    remote_sam2_max_archive_bytes: int = 536_870_912
     execution_poll_seconds: float = 0.35
     cors_origins: list[str] = [
         "http://127.0.0.1:3000",

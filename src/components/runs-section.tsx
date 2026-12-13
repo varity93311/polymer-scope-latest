@@ -20,7 +20,8 @@ import {
   TimerReset,
   RotateCcw,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { PoreNetworkView, parsePoreNetwork } from "@/components/pore-network-view";
 import { Panel, PanelHeader, ProgressBar, SectionIntro, StatusDot } from "@/components/ui";
 import { fetchRunDetail } from "@/lib/api-client";
 import type { AnalysisRun, RunDetail, RunStatus } from "@/lib/types";
@@ -80,6 +81,15 @@ export function RunsSection({
 
   const selectedDetail = detail?.id === selectedRunId ? detail : null;
   const metrics = selectedDetail?.artifacts.find((item) => item.type === "metrics")?.content;
+  const networkContent = selectedDetail?.artifacts.find((item) => item.type === "network")?.content;
+  const poreNetwork = useMemo(() => parsePoreNetwork(networkContent), [networkContent]);
+  const networkMetrics = useMemo(() => {
+    const value = metrics?.network;
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  }, [metrics]);
+  const isVolumeAnalysis = metrics?.object_count_3d != null || poreNetwork !== null;
 
   return (
     <section id="runs" className="scroll-mt-24 border-t border-[#d4d6cf] py-12">
@@ -277,9 +287,20 @@ export function RunsSection({
                   <div className="space-y-2">
                     <div className="grid grid-cols-3 gap-px overflow-hidden rounded-md border border-[#e1e2dd] bg-[#e1e2dd]">
                       {[
-                        ["实例", String(metrics?.object_count ?? "-")],
-                        ["帧数", String(metrics?.frame_count_analyzed ?? "-")],
-                        ["孔隙率", metrics?.porosity == null ? "-" : `${(Number(metrics.porosity) * 100).toFixed(2)}%`],
+                        [
+                          isVolumeAnalysis ? "3D 对象" : "实例",
+                          String(metrics?.object_count_3d ?? metrics?.object_count ?? "-"),
+                        ],
+                        [
+                          isVolumeAnalysis ? "切片" : "帧数",
+                          String(metrics?.slice_count ?? metrics?.frame_count_analyzed ?? "-"),
+                        ],
+                        [
+                          "孔隙率",
+                          metrics?.porosity == null
+                            ? "-"
+                            : `${(Number(metrics.porosity) * 100).toFixed(2)}%`,
+                        ],
                       ].map(([label, value]) => (
                         <div key={label} className="bg-white p-2.5">
                           <p className="text-[9px] text-[#8c918a]">{label}</p>
@@ -287,6 +308,33 @@ export function RunsSection({
                         </div>
                       ))}
                     </div>
+                    {isVolumeAnalysis && (
+                      <div className="space-y-2">
+                        {poreNetwork && <PoreNetworkView network={poreNetwork} />}
+                        <div className="grid grid-cols-4 gap-px overflow-hidden rounded-md border border-[#e1e2dd] bg-[#e1e2dd]">
+                          {[
+                            ["节点", String(networkMetrics?.node_count ?? "-")],
+                            ["连接", String(networkMetrics?.edge_count ?? "-")],
+                            ["连通域", String(networkMetrics?.component_count ?? "-")],
+                            [
+                              "平均球度",
+                              metrics?.sphericity &&
+                              typeof metrics.sphericity === "object" &&
+                              "mean" in metrics.sphericity
+                                ? Number(metrics.sphericity.mean).toFixed(3)
+                                : "-",
+                            ],
+                          ].map(([label, value]) => (
+                            <div key={label} className="bg-white p-2">
+                              <p className="text-[8px] text-[#8c918a]">{label}</p>
+                              <p className="mt-1 font-mono text-[9px] font-semibold text-[#344039]">
+                                {value}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                     <div className="grid grid-cols-2 gap-1.5">
                       {selectedDetail.artifacts.map((artifact) => (
                         <a

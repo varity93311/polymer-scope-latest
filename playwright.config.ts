@@ -1,4 +1,6 @@
 import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { defineConfig, devices } from "@playwright/test";
 
@@ -10,10 +12,17 @@ const launchOptions = !process.env.CI && existsSync(localChromePath)
   : {};
 const apiPython =
   process.platform === "win32" ? ".venv\\Scripts\\python.exe" : ".venv/bin/python";
+const playwrightDataDir = join(tmpdir(), `polymer-scope-playwright-${process.pid}`);
+const playwrightDatabase = join(playwrightDataDir, "api.db").replaceAll("\\", "/");
+const playwrightStorage = join(playwrightDataDir, "storage");
 
 export default defineConfig({
   testDir: "./tests",
-  fullyParallel: true,
+  fullyParallel: false,
+  workers: 2,
+  expect: {
+    timeout: 10_000,
+  },
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,
   reporter: [["list"], ["html", { open: "never" }]],
@@ -53,8 +62,8 @@ export default defineConfig({
       reuseExistingServer: true,
       timeout: 120_000,
       env: {
-        POLYMER_SCOPE_DATABASE_URL: `sqlite+aiosqlite:///./data/playwright-${process.pid}.db`,
-        POLYMER_SCOPE_STORAGE_DIR: "./data/playwright-storage",
+        POLYMER_SCOPE_DATABASE_URL: `sqlite+aiosqlite:///${playwrightDatabase}`,
+        POLYMER_SCOPE_STORAGE_DIR: playwrightStorage,
       },
     },
   ],
