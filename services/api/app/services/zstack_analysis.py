@@ -15,6 +15,7 @@ from app.services.pore_analysis import (
     _bin_label,
     _distribution,
     _load_frames,
+    _mask_preview,
     _overlay,
     _segment,
     file_sha256,
@@ -162,6 +163,7 @@ def analyze_zstack(
 
     output_dir.mkdir(parents=True, exist_ok=True)
     mask_path = output_dir / "mask.png"
+    mask_labels_path = output_dir / "mask-labels.tiff"
     overlay_path = output_dir / "overlay.png"
     metrics_path = output_dir / "metrics.json"
     summary_path = output_dir / "summary.json"
@@ -170,7 +172,9 @@ def analyze_zstack(
     objects_path = output_dir / "pore-objects.csv"
     provenance_path = output_dir / "provenance.json"
 
-    Image.fromarray(label_volume.max(axis=0).astype(np.uint16)).save(mask_path)
+    mask_labels = label_volume.max(axis=0)
+    Image.fromarray(_mask_preview(mask_labels)).save(mask_path)
+    Image.fromarray(mask_labels.astype(np.uint16)).save(mask_labels_path)
     Image.fromarray(_overlay(frames[0], label_volume[0])).save(overlay_path)
     volume_images = [
         Image.fromarray(slice_labels.astype(np.uint16)) for slice_labels in label_volume
@@ -208,6 +212,7 @@ def analyze_zstack(
         metrics=metrics,
         outputs={
             "mask": mask_path,
+            "mask_labels": mask_labels_path,
             "overlay": overlay_path,
             "metrics": metrics_path,
             "summary": summary_path,

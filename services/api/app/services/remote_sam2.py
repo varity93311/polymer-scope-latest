@@ -23,6 +23,7 @@ from app.services.pore_analysis import (
     _bin_label,
     _distribution,
     _load_frames,
+    _mask_preview,
     _overlay,
     _quantify,
 )
@@ -168,6 +169,7 @@ def _write_result(
     rows, tracking = _quantify(labels, frames[0].shape)
 
     mask_path = output_dir / "mask.png"
+    mask_labels_path = output_dir / "mask-labels.tiff"
     overlay_path = output_dir / "overlay.png"
     metrics_path = output_dir / "metrics.json"
     summary_path = output_dir / "summary.json"
@@ -176,7 +178,8 @@ def _write_result(
     timeline_path = output_dir / "timeline.csv"
     provenance_path = output_dir / "provenance.json"
 
-    Image.fromarray(labels[0].astype(np.uint16)).save(mask_path)
+    Image.fromarray(_mask_preview(labels[0])).save(mask_path)
+    Image.fromarray(labels[0].astype(np.uint16)).save(mask_labels_path)
     Image.fromarray(_overlay(frames[0], labels[0])).save(overlay_path)
 
     areas = np.asarray(tracking["areas"], dtype=float)
@@ -277,6 +280,7 @@ def _write_result(
         metrics=metrics,
         outputs={
             "mask": mask_path,
+            "mask_labels": mask_labels_path,
             "overlay": overlay_path,
             "metrics": metrics_path,
             "summary": summary_path,

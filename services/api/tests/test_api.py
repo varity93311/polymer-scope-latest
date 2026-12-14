@@ -107,7 +107,16 @@ def test_import_create_execute_and_audit() -> None:
         assert body["status"] == "completed"
         assert body["progress"] == 100
         types = {artifact["type"] for artifact in body["artifacts"]}
-        assert {"mask", "metrics", "summary", "tracks", "events", "timeline", "provenance"} <= types
+        assert {
+            "mask",
+            "mask_labels",
+            "metrics",
+            "summary",
+            "tracks",
+            "events",
+            "timeline",
+            "provenance",
+        } <= types
         metrics = next(artifact for artifact in body["artifacts"] if artifact["type"] == "metrics")
         assert metrics["content"]["object_count"] >= 3
         assert metrics["checksum"]
@@ -165,7 +174,9 @@ def test_zstack_run_creates_volume_network_and_objects() -> None:
         body = detail.json()
         assert body["status"] == "completed"
         artifacts = {artifact["type"]: artifact for artifact in body["artifacts"]}
-        assert {"volume", "network", "pore_objects", "metrics"} <= set(artifacts)
+        assert {"mask", "mask_labels", "volume", "network", "pore_objects", "metrics"} <= set(
+            artifacts
+        )
         assert all(artifact["checksum"] for artifact in artifacts.values())
         metrics = artifacts["metrics"]["content"]
         assert metrics["object_count_3d"] >= 1
@@ -187,6 +198,7 @@ def test_remote_sam2_run_routes_through_worker_adapter(monkeypatch) -> None:
         outputs = {}
         for artifact_type, filename in {
             "mask": "mask.png",
+            "mask_labels": "mask-labels.tiff",
             "overlay": "overlay.png",
             "metrics": "metrics.json",
             "summary": "summary.json",
@@ -235,6 +247,7 @@ def test_remote_sam2_run_routes_through_worker_adapter(monkeypatch) -> None:
         assert detail["status"] == "completed"
         artifacts = {item["type"]: item for item in detail["artifacts"]}
         assert artifacts["summary"]["content"]["provider"] == "remote-sam2"
+        assert "mask_labels" in artifacts
         assert artifacts["provenance"]["content"]["provider"] == "remote-sam2"
 
 

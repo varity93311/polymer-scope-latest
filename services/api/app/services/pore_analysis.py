@@ -43,6 +43,7 @@ def analyze_dataset(
 
     output_dir.mkdir(parents=True, exist_ok=True)
     mask_path = output_dir / "mask.png"
+    mask_labels_path = output_dir / "mask-labels.tiff"
     overlay_path = output_dir / "overlay.png"
     metrics_path = output_dir / "metrics.json"
     summary_path = output_dir / "summary.json"
@@ -51,7 +52,8 @@ def analyze_dataset(
     timeline_path = output_dir / "timeline.csv"
     provenance_path = output_dir / "provenance.json"
 
-    Image.fromarray(labels[0].astype(np.uint16)).save(mask_path)
+    Image.fromarray(_mask_preview(labels[0])).save(mask_path)
+    Image.fromarray(labels[0].astype(np.uint16)).save(mask_labels_path)
     Image.fromarray(_overlay(frames[0], labels[0])).save(overlay_path)
 
     areas = np.asarray(tracking["areas"], dtype=float)
@@ -166,6 +168,7 @@ def analyze_dataset(
         metrics=metrics,
         outputs={
             "mask": mask_path,
+            "mask_labels": mask_labels_path,
             "overlay": overlay_path,
             "metrics": metrics_path,
             "summary": summary_path,
@@ -557,6 +560,21 @@ def _overlay(frame: np.ndarray, labels: np.ndarray) -> np.ndarray:
     boundaries = morphology.dilation(labels > 0, morphology.disk(1)) & (labels == 0)
     rgb[boundaries] = np.array([236, 82, 71], dtype=np.float32)
     return np.clip(rgb, 0, 255).astype(np.uint8)
+
+
+def _mask_preview(labels: np.ndarray) -> np.ndarray:
+    preview = np.zeros((*labels.shape, 3), dtype=np.uint8)
+    preview[:, :] = np.array([9, 16, 14], dtype=np.uint8)
+    occupied = labels > 0
+    if not np.any(occupied):
+        return preview
+    values = labels[occupied].astype(np.uint64)
+    colors = np.empty((values.size, 3), dtype=np.uint8)
+    colors[:, 0] = 52 + ((values * 89) % 180).astype(np.uint8)
+    colors[:, 1] = 76 + ((values * 131) % 156).astype(np.uint8)
+    colors[:, 2] = 68 + ((values * 173) % 160).astype(np.uint8)
+    preview[occupied] = colors
+    return preview
 
 
 def _distribution(values: np.ndarray) -> dict[str, float | int | None]:

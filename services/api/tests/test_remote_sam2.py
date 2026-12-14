@@ -97,7 +97,24 @@ async def test_remote_sam2_contract_creates_traceable_artifacts(tmp_path, monkey
     assert result.summary["synthetic"] is False
     assert result.metrics["object_count"] == 2
     assert result.metrics["frame_count_analyzed"] == 1
-    assert {"mask", "metrics", "tracks", "events", "timeline", "provenance"} <= set(result.outputs)
+    assert {
+        "mask",
+        "mask_labels",
+        "metrics",
+        "tracks",
+        "events",
+        "timeline",
+        "provenance",
+    } <= set(result.outputs)
+    with Image.open(result.outputs["mask"]) as preview:
+        assert preview.mode == "RGB"
+        preview_pixels = np.asarray(preview)
+    assert int(preview_pixels.max()) > 16
+    with Image.open(result.outputs["mask_labels"]) as raw_labels:
+        assert raw_labels.format == "TIFF"
+        labels = np.asarray(raw_labels)
+    assert np.all(labels[10:22, 12:25] == 1)
+    assert np.all(labels[36:48, 40:52] == 2)
     assert all(path.is_file() for path in result.outputs.values())
     provenance = json.loads(result.outputs["provenance"].read_text(encoding="utf-8"))
     assert provenance["remote_response_sha256"]
