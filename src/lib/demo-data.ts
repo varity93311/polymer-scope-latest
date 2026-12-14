@@ -90,7 +90,7 @@ export const analysisRuns: AnalysisRun[] = [
     status: "queued",
     progress: 0,
     elapsed: "00:00",
-    owner: "ZL",
+    owner: "workspace",
     config: {},
   },
 ];
@@ -149,7 +149,7 @@ export const annotationTasks: AnnotationTask[] = [
     datasetId: "DS-PEEK-042",
     name: "PEEK 孔隙边界基线标注",
     status: "in_progress",
-    assignee: "YX",
+    assignee: "workspace",
     progress: 42,
     instructions: "标注孔隙边界，并区分孔隙、气泡与成像伪影。",
     labelSchema: ["pore", "bubble", "artifact"],

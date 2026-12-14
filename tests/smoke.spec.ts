@@ -24,6 +24,7 @@ test("dashboard renders real canvas pixels and completes the research loop", asy
 
   await expect(page.getByRole("heading", { name: "微观结构观测台" })).toBeVisible();
   await expect(page.getByText("POLYMER", { exact: true })).toBeVisible();
+  await expect(page.getByText("材料研发工作区").first()).toBeVisible();
 
   const canvas = page.locator("canvas").first();
   await expect(canvas).toBeVisible();
@@ -81,8 +82,9 @@ test("dashboard renders real canvas pixels and completes the research loop", asy
   await expect(page.getByText(/标注任务已创建/)).toBeVisible();
   const annotationRow = page
     .getByText("孔隙边界复核", { exact: true })
+    .first()
     .locator("xpath=ancestor::div[.//button[normalize-space()='推进']][1]");
-  await annotationRow.getByRole("button", { name: "推进" }).click();
+  await annotationRow.getByRole("button", { name: "推进" }).first().click();
   await expect(page.getByText(/已推进到 in_progress/)).toBeVisible();
 
   await navigate(page, "实验与运行", testInfo);

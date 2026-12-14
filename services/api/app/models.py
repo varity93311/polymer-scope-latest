@@ -37,7 +37,7 @@ class AnalysisRun(Base):
     status: Mapped[str] = mapped_column(String(32), default="queued", index=True)
     progress: Mapped[int] = mapped_column(Integer, default=0)
     elapsed: Mapped[str] = mapped_column(String(24), default="00:00")
-    owner: Mapped[str] = mapped_column(String(32), default="ZL")
+    owner: Mapped[str] = mapped_column(String(32), default="workspace")
     config_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -209,7 +209,7 @@ class AuditEvent(Base):
     entity_type: Mapped[str] = mapped_column(String(64), index=True)
     entity_id: Mapped[str] = mapped_column(String(64), index=True)
     action: Mapped[str] = mapped_column(String(80), index=True)
-    actor: Mapped[str] = mapped_column(String(64), default="ZL")
+    actor: Mapped[str] = mapped_column(String(64), default="system")
     detail_json: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

@@ -209,7 +209,7 @@ async def seed_demo_data(session: AsyncSession) -> None:
                     dataset_id="DS-PEEK-042",
                     name="PEEK 孔隙边界基线标注",
                     status="in_progress",
-                    assignee="YX",
+                    assignee="workspace",
                     progress=42,
                     instructions="标注孔隙边界，并区分孔隙、气泡与成像伪影。",
                     label_schema_json=encode_json(["pore", "bubble", "artifact"]),
@@ -219,7 +219,7 @@ async def seed_demo_data(session: AsyncSession) -> None:
                     dataset_id="DS-PPS-008",
                     name="PPS 合并事件复核",
                     status="review",
-                    assignee="ZL",
+                    assignee="workspace",
                     progress=78,
                     instructions="复核帧间合并与分裂事件，保留轨迹 ID 连续性。",
                     label_schema_json=encode_json(["merge", "split", "track-break"]),
@@ -278,6 +278,8 @@ async def seed_demo_data(session: AsyncSession) -> None:
         )
 
     await session.commit()
+
+
 
 
 def _experiment_seed_rows() -> list[ExperimentRecord]:

@@ -25,7 +25,7 @@ class RunCreate(BaseModel):
     name: str = Field(min_length=1, max_length=180)
     dataset: str = Field(min_length=1, max_length=120)
     model: str = Field(default="Classical Pore Analyzer", max_length=120)
-    owner: str = Field(default="ZL", max_length=32)
+    owner: str = Field(default="workspace", max_length=32)
     pipeline_id: str | None = Field(default=None, max_length=64)
     config: dict[str, object] = Field(default_factory=dict)
 

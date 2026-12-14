@@ -393,10 +393,10 @@ export function WorkspaceShell() {
           className="flex w-full items-center gap-3 rounded-md border border-white/8 bg-white/4 px-2.5 py-2.5 text-left transition hover:bg-white/7"
         >
           <span className="grid h-7 w-7 place-items-center rounded bg-[#285447] text-[10px] font-semibold text-[#a8e0d4]">
-            ZL
+            <FlaskConical size={14} />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[11px] font-medium text-white/86">张磊课题组</span>
+            <span className="block truncate text-[11px] font-medium text-white/86">材料研发工作区</span>
             <span className="mt-0.5 flex items-center gap-1.5 text-[8px] uppercase tracking-[0.12em] text-white/36">
               <i className="h-1 w-1 rounded-full bg-[#57b6a8]" />
               traceable workspace
@@ -518,7 +518,7 @@ export function WorkspaceShell() {
               <Menu size={16} />
             </button>
             <div className="hidden items-center gap-2 text-[11px] text-[#8a8f88] sm:flex">
-              <span>张磊课题组</span>
+              <span>材料研发工作区</span>
               <span className="text-[#bfc2bb]">/</span>
               <span className="font-medium text-[#38433d]">{sectionTitles[activeSection]}</span>
             </div>
@@ -609,10 +609,10 @@ export function WorkspaceShell() {
               type="button"
               onClick={() => notify("账户菜单已打开")}
               className="flex items-center gap-2 rounded-md p-1 hover:bg-white"
-              aria-label="账户菜单"
+              aria-label="工作区菜单"
             >
               <span className="grid h-7 w-7 place-items-center rounded-full bg-[#1c473d] text-[9px] font-semibold text-[#b9e3da]">
-                ZL
+                <FlaskConical size={13} />
               </span>
               <ChevronDown size={11} className="hidden text-[#777d76] sm:block" />
             </button>

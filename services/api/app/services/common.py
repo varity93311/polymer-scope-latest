@@ -31,7 +31,7 @@ async def record_audit(
     entity_type: str,
     entity_id: str,
     action: str,
-    actor: str = "ZL",
+    actor: str = "system",
     detail: dict[str, object] | None = None,
 ) -> AuditEvent:
     event = AuditEvent(
