@@ -63,6 +63,66 @@ class RegisteredModel(Base):
     )
 
 
+class ExperimentRecord(Base):
+    __tablename__ = "experiment_records"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(180))
+    material: Mapped[str] = mapped_column(String(120), default="unknown", index=True)
+    process_json: Mapped[str] = mapped_column(Text, default="{}")
+    structure_json: Mapped[str] = mapped_column(Text, default="{}")
+    properties_json: Mapped[str] = mapped_column(Text, default="{}")
+    source_dataset: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_run: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    quality_score: Mapped[float] = mapped_column(Float, default=1.0)
+    synthetic: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+    )
+
+
+class TrainingJob(Base):
+    __tablename__ = "training_jobs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(180))
+    status: Mapped[str] = mapped_column(String(32), default="queued", index=True)
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    elapsed: Mapped[str] = mapped_column(String(24), default="00:00")
+    feature_names_json: Mapped[str] = mapped_column(Text, default="[]")
+    target_names_json: Mapped[str] = mapped_column(Text, default="[]")
+    config_json: Mapped[str] = mapped_column(Text, default="{}")
+    metrics_json: Mapped[str] = mapped_column(Text, default="{}")
+    feature_importance_json: Mapped[str] = mapped_column(Text, default="{}")
+    model_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    bundle_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    bundle_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+    )
+
+
+class PredictionLog(Base):
+    __tablename__ = "prediction_logs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    model_id: Mapped[str] = mapped_column(String(64), index=True)
+    input_json: Mapped[str] = mapped_column(Text, default="{}")
+    result_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+    )
+
+
 class PipelineTemplate(Base):
     __tablename__ = "pipeline_templates"
 

@@ -318,3 +318,133 @@ def test_capabilities_describe_replaceable_execution_providers() -> None:
         assert providers["classical"]["status"] == "available"
         assert "quantification" in providers["classical"]["capabilities"]
         assert providers["remote-sam2"]["status"] in {"available", "unconfigured"}
+
+
+def test_lightgbm_training_prediction_and_promotion_lifecycle(monkeypatch) -> None:
+    from app.routers import modeling as modeling_router
+    from app.services import modeling_workflow
+
+    async def fake_train_lightgbm(*, records, features, targets, config):
+        assert len(records) >= 36
+        assert features == [
+            "material",
+            "temperature_c",
+            "pressure_mpa",
+            "hold_min",
+            "porosity",
+        ]
+        assert targets == ["tensile_strength_mpa", "elongation_pct"]
+        assert config["n_splits"] == 4
+        return b"fake-lightgbm-bundle", {
+            "algorithm": "LightGBM test contract",
+            "lightgbm_version": "test",
+            "aggregate": {"mean_r2": 0.91, "record_count": len(records)},
+            "metrics": {
+                "tensile_strength_mpa": {"mean": {"r2": 0.93, "rmse": 2.1}},
+                "elongation_pct": {"mean": {"r2": 0.89, "rmse": 0.12}},
+            },
+            "feature_importance": {
+                "material": 0.08,
+                "temperature_c": 0.24,
+                "pressure_mpa": 0.22,
+                "hold_min": 0.18,
+                "porosity": 0.28,
+            },
+            "warnings": [],
+        }
+
+    async def fake_predict_lightgbm(*, bundle, features):
+        assert bundle == b"fake-lightgbm-bundle"
+        assert features["material"] == "PEEK"
+        return {
+            "schema_version": "polymer-scope.lightgbm.bundle/v1",
+            "predictions": {
+                "tensile_strength_mpa": {
+                    "mean": 301.2,
+                    "p10": 297.0,
+                    "p90": 305.0,
+                    "conformal_low": 296.4,
+                    "conformal_high": 306.0,
+                    "uncertainty": 4.8,
+                }
+            },
+            "warnings": [],
+        }
+
+    monkeypatch.setattr(modeling_workflow, "train_lightgbm", fake_train_lightgbm)
+    monkeypatch.setattr(modeling_router, "predict_lightgbm", fake_predict_lightgbm)
+
+    with TestClient(app) as client:
+        experiments = client.get("/api/v1/experiments")
+        assert experiments.status_code == 200
+        assert len(experiments.json()) >= 36
+        assert experiments.json()[0]["synthetic"] is True
+
+        created = client.post(
+            "/api/v1/training-jobs",
+            json={
+                "name": "API LightGBM contract",
+                "features": [
+                    "material",
+                    "temperature_c",
+                    "pressure_mpa",
+                    "hold_min",
+                    "porosity",
+                ],
+                "targets": ["tensile_strength_mpa", "elongation_pct"],
+                "config": {"n_splits": 4, "repeats": 2, "n_estimators": 60},
+            },
+        )
+        assert created.status_code == 201
+        job_id = created.json()["id"]
+        assert client.post(f"/api/v1/training-jobs/{job_id}/execute").status_code == 200
+
+        job = client.get(f"/api/v1/training-jobs/{job_id}").json()
+        assert job["status"] == "completed"
+        assert job["progress"] == 100
+        assert job["metrics"]["tensile_strength_mpa"]["mean"]["r2"] == 0.93
+        assert job["feature_importance"]["porosity"] == 0.28
+        assert len(job["bundle_sha256"]) == 64
+        assert job["model_id"]
+
+        replay = client.post(f"/api/v1/training-jobs/{job_id}/execute")
+        assert replay.status_code == 409
+        assert client.get(f"/api/v1/training-jobs/{job_id}").json()["model_id"] == job["model_id"]
+
+        model = client.get(f"/api/v1/models/{job['model_id']}")
+        assert model.status_code == 200
+        assert model.json()["provider"] == "lightgbm"
+        assert model.json()["status"] == "candidate"
+
+        promoted = client.patch(
+            f"/api/v1/models/{job['model_id']}/promotion",
+            json={"status": "production", "note": "contract test"},
+        )
+        assert promoted.status_code == 200
+        assert promoted.json()["status"] == "production"
+
+        prediction = client.post(
+            f"/api/v1/models/{job['model_id']}/predict",
+            json={
+                "features": {
+                    "material": "PEEK",
+                    "temperature_c": 344,
+                    "pressure_mpa": 16,
+                    "hold_min": 30,
+                    "porosity": 0.06,
+                }
+            },
+        )
+        assert prediction.status_code == 201
+        predicted = prediction.json()["result"]["predictions"]
+        assert predicted["tensile_strength_mpa"]["mean"] == 301.2
+
+        actions = {item["action"] for item in client.get("/api/v1/audit-events").json()}
+        assert {
+            "training.queued",
+            "training.started",
+            "training.completed",
+            "model.candidate_registered",
+            "model.production",
+            "model.predicted",
+        } <= actions

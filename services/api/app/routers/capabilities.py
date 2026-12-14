@@ -28,6 +28,14 @@ async def capabilities() -> CapabilityRead:
                 repository="facebookresearch/sam2",
             ),
             IntegrationRead(
+                id="lightgbm",
+                name="LightGBM",
+                category="structure-property-modeling",
+                status="online" if settings.modeling_service_url else "adapter",
+                version="4.7.0",
+                repository="microsoft/LightGBM",
+            ),
+            IntegrationRead(
                 id="mlflow",
                 name="MLflow",
                 category="experiment-tracking",
@@ -63,6 +71,21 @@ async def capabilities() -> CapabilityRead:
                 status="available",
                 capabilities=["segmentation", "morphology", "tracking", "quantification"],
                 description="CPU baseline with Otsu thresholding, morphology and region props.",
+            ),
+            ExecutionProviderRead(
+                id="lightgbm",
+                name="LightGBM Modeling Worker",
+                status="available" if settings.modeling_service_url else "unconfigured",
+                capabilities=[
+                    "multi-target-regression",
+                    "quantile-uncertainty",
+                    "feature-importance",
+                ],
+                description=(
+                    "Configure POLYMER_SCOPE_MODELING_SERVICE_URL to enable training."
+                    if not settings.modeling_service_url
+                    else f"Configured at {settings.modeling_service_url}"
+                ),
             ),
             ExecutionProviderRead(
                 id="remote-sam2",

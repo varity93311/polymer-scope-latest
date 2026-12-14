@@ -41,6 +41,8 @@ Status: browser 3D pore-network slice complete.
 
 ## Phase 4: modelling and MLOps
 
+Status: LightGBM training, evaluation and model promotion are implemented; MLflow and Prefect adapters remain pending.
+
 - MLflow tracking and model registry
 - Prefect job orchestration
 - Small-data ensembles with uncertainty estimates

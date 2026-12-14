@@ -64,7 +64,16 @@ export default defineConfig({
       env: {
         POLYMER_SCOPE_DATABASE_URL: `sqlite+aiosqlite:///${playwrightDatabase}`,
         POLYMER_SCOPE_STORAGE_DIR: playwrightStorage,
+        POLYMER_SCOPE_MODELING_SERVICE_URL: "http://127.0.0.1:8101",
       },
+    },
+    {
+      command:
+        `${apiPython} -m uvicorn app.main:app --host 127.0.0.1 --port 8101`,
+      cwd: "services/modeling",
+      url: "http://127.0.0.1:8101/health",
+      reuseExistingServer: true,
+      timeout: 120_000,
     },
   ],
 });

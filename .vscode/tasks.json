@@ -41,8 +41,18 @@
       "problemMatcher": []
     },
     {
+      "label": "Modeling: LightGBM",
+      "type": "shell",
+      "command": "powershell -ExecutionPolicy Bypass -File .\\scripts\\dev-modeling.ps1",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
       "label": "Full stack: PolymerScope",
-      "dependsOn": ["API: FastAPI", "Vision: FastAPI", "Web: Next.js"],
+      "dependsOn": ["API: FastAPI", "Vision: FastAPI", "Modeling: LightGBM", "Web: Next.js"],
       "dependsOrder": "parallel",
       "problemMatcher": []
     },

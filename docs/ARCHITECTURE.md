@@ -6,7 +6,7 @@ PolymerScope is a research operating layer for microstructure evolution. It coor
 
 ## Principles
 
-1. **Upstream remains upstream.** SAM2, Napari, MLflow, Prefect, and CVAT are pinned dependencies or adapters, not rewritten source trees.
+1. **Upstream remains upstream.** SAM2, LightGBM, Napari, MLflow, Prefect, and CVAT are pinned dependencies or adapters, not rewritten source trees.
 2. **Contract before implementation.** UI and workers exchange versioned dataset, run, artifact, and decision records.
 3. **Local-first, service-ready.** SQLite and local files support immediate work; PostgreSQL and S3-compatible storage replace them through settings.
 4. **Every result is traceable.** A result resolves to input checksum, pipeline version, model revision, configuration, environment, and operator action.
@@ -27,6 +27,7 @@ PolymerScope is a research operating layer for microstructure evolution. It coor
 - SHA-256 ingestion fingerprints
 - analysis run state
 - capability discovery
+- experiment records, training jobs, prediction logs and model promotion state
 - future user, project, annotation, and artifact APIs
 
 ### Data plane
@@ -39,6 +40,10 @@ The SAM2 repository at `third_party/sam2` is a pinned Git submodule. The replace
 
 Both sides apply the same `max_frames` and `max_image_dimension` contract before inference. The worker rejects missing dependencies or checkpoints with HTTP 503 instead of returning fabricated output. Production transport uses a worker token and TLS ingress.
 
+The modeling worker in `services/modeling` is built around LightGBM 4.7.0. It accepts flattened experiment records, trains one point model and two quantile members per target, performs repeated K-fold evaluation, and returns a deterministic ZIP. The API stores the bundle SHA-256, writes an immutable provenance record, and registers every result as a candidate. Promotion and rollback are audited separately from training.
+
+The LightGBM upstream source is pinned as the `third_party/lightgbm` submodule at tag `v4.7.0`. Runtime dependency installation remains lockfile-driven so CI and production do not perform ad hoc source compilation.
+
 ## Critical contracts
 
 ```text
@@ -46,6 +51,9 @@ Dataset(id, sample, material, condition, frames, checksum, status)
 Run(id, dataset, pipeline, model, config, environment, status, progress)
 Artifact(run_id, type, uri, checksum, schema_version)
 Decision(id, evidence_refs, recommendation, uncertainty, experiment_plan)
+ExperimentRecord(id, material, process, structure, properties, quality, provenance)
+TrainingJob(id, features, targets, config, metrics, feature_importance, bundle_sha256)
+RegisteredModel(id, provider, status, bundle_path, training_job_id)
 ```
 
 ## Non-negotiable quality gates

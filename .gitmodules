@@ -1,3 +1,6 @@
 [submodule "third_party/sam2"]
 	path = third_party/sam2
 	url = https://github.com/varity93311/sam2.git
+[submodule "third_party/lightgbm"]
+	path = third_party/lightgbm
+	url = https://github.com/microsoft/LightGBM.git

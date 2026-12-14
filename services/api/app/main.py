@@ -14,6 +14,7 @@ from app.routers import (
     decisions,
     health,
     imports,
+    modeling,
     models,
     pipelines,
     runs,
@@ -50,6 +51,7 @@ app.include_router(datasets.router, prefix=settings.api_prefix)
 app.include_router(runs.router, prefix=settings.api_prefix)
 app.include_router(imports.router, prefix=settings.api_prefix)
 app.include_router(models.router, prefix=settings.api_prefix)
+app.include_router(modeling.router, prefix=settings.api_prefix)
 app.include_router(pipelines.router, prefix=settings.api_prefix)
 app.include_router(annotations.router, prefix=settings.api_prefix)
 app.include_router(decisions.router, prefix=settings.api_prefix)

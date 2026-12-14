@@ -5,8 +5,10 @@ from app.models import (
     AuditEvent,
     Dataset,
     DecisionRecord,
+    ExperimentRecord,
     PipelineTemplate,
     RegisteredModel,
+    TrainingJob,
 )
 from app.schemas import (
     AnnotationTaskRead,
@@ -14,9 +16,11 @@ from app.schemas import (
     AuditEventRead,
     DatasetRead,
     DecisionRead,
+    ExperimentRead,
     ModelRead,
     PipelineRead,
     RunRead,
+    TrainingJobRead,
 )
 from app.services.common import decode_json
 
@@ -66,6 +70,42 @@ def model_read(item: RegisteredModel) -> ModelRead:
         capability=item.capability,
         config=decode_json(item.config_json, {}),
         created_at=item.created_at,
+    )
+
+
+def experiment_read(item: ExperimentRecord) -> ExperimentRead:
+    return ExperimentRead(
+        id=item.id,
+        name=item.name,
+        material=item.material,
+        process=decode_json(item.process_json, {}),
+        structure=decode_json(item.structure_json, {}),
+        properties=decode_json(item.properties_json, {}),
+        source_dataset=item.source_dataset,
+        source_run=item.source_run,
+        quality_score=item.quality_score,
+        synthetic=bool(item.synthetic),
+        created_at=item.created_at,
+    )
+
+
+def training_job_read(item: TrainingJob) -> TrainingJobRead:
+    return TrainingJobRead(
+        id=item.id,
+        name=item.name,
+        status=item.status,  # type: ignore[arg-type]
+        progress=item.progress,
+        elapsed=item.elapsed,
+        features=decode_json(item.feature_names_json, []),
+        targets=decode_json(item.target_names_json, []),
+        config=decode_json(item.config_json, {}),
+        metrics=decode_json(item.metrics_json, {}),
+        feature_importance=decode_json(item.feature_importance_json, {}),
+        model_id=item.model_id,
+        bundle_sha256=item.bundle_sha256,
+        error=item.error,
+        created_at=item.created_at,
+        updated_at=item.updated_at,
     )
 
 

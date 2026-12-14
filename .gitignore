@@ -19,7 +19,9 @@
 /artifacts/
 /services/api/.venv/
 /services/vision/.venv/
+/services/modeling/.venv/
 /services/api/data/
+/services/modeling/data/
 *.db
 __pycache__/
 .pytest_cache/

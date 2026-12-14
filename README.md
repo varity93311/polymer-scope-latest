@@ -11,6 +11,8 @@
 - 时序孔隙分割、轨迹关联、`birth/death/merge/split` 谱系事件和变化率
 - Z-stack 3D 连通域、物理标定球度、孔隙网络和 Three.js 浏览器检查
 - replaceable remote SAM2 worker：`POST /v1/segment` 返回掩膜、模型来源和输入指纹
+- LightGBM 4.7.0 小样本多目标回归：重复 K-fold、R²/RMSE/MAE、分位数区间、特征重要性和数据 SHA-256
+- 可追溯训练队列、候选模型注册、生产晋升/回滚和 SHA-256 模型包
 - 桌面端和移动端 Playwright 验收
 
 ## Architecture
@@ -27,6 +29,7 @@ FastAPI control plane
 Replaceable workers
   |-- SAM2 segmentation and tracking (local or remote GPU)
   |-- TrackMate / scikit-image quantification
+  |-- LightGBM structure-property model worker
   |-- MLflow experiment tracking
   |-- Prefect orchestration
   |-- Optuna / agent decision layer
@@ -59,6 +62,8 @@ cd services/api
 uv sync
 cd ../vision
 uv sync
+cd ../modeling
+uv sync
 cd ../..
 pnpm dev
 ```
@@ -70,12 +75,22 @@ cd services/api
 uv run uvicorn app.main:app --reload --port 8000
 ```
 
+In another terminal, start the model worker:
+
+```powershell
+cd services/modeling
+uv run uvicorn app.main:app --reload --port 8101
+```
+
+Configure the API with `POLYMER_SCOPE_MODELING_SERVICE_URL=http://127.0.0.1:8101`.
+
 Or open this folder in VS Code and run the task `Full stack: PolymerScope`.
 
 - Web: `http://127.0.0.1:3000`
 - OpenAPI: `http://127.0.0.1:8000/docs`
 - API health: `http://127.0.0.1:8000/health`
 - Vision worker health: `http://127.0.0.1:8100/health`
+- Modeling worker health: `http://127.0.0.1:8101/health`
 
 ## Remote SAM2 worker
 
@@ -100,6 +115,19 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port 8100
 
 `GET /health` reports `source-ready` until both PyTorch/SAM2 dependencies and the checkpoint are available. A production deployment must terminate TLS at the worker or an ingress proxy and keep the token outside Git.
 
+## LightGBM model worker
+
+`services/modeling` is a separate worker built on the pinned `microsoft/LightGBM` v4.7.0 source submodule. The API owns experiment records, training job state, model promotion, prediction logs and audit events. The worker owns CPU model fitting and inference.
+
+```dotenv
+POLYMER_SCOPE_MODELING_SERVICE_URL=http://127.0.0.1:8101
+POLYMER_SCOPE_MODELING_SERVICE_TOKEN=replace-with-a-long-random-token
+POLYMER_SCOPE_MODELING_TIMEOUT_SECONDS=600
+POLYMER_SCOPE_MODELING_MAX_BUNDLE_BYTES=268435456
+```
+
+Every model ZIP contains native LightGBM model text, `metadata.json`, `provenance.json` and out-of-fold predictions. Training refuses undersized datasets, and every generated model enters the registry as `candidate`; only an explicit promotion action can move it to `production`. Demo experiment records are labelled synthetic and the UI keeps that limitation visible.
+
 ## Verification
 
 ```powershell
@@ -111,6 +139,9 @@ cd services/api
 uv run ruff check .
 uv run pytest -q
 cd ../vision
+uv run ruff check .
+uv run pytest -q
+cd ../modeling
 uv run ruff check .
 uv run pytest -q
 ```

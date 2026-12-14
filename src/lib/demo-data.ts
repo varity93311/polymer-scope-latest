@@ -5,8 +5,10 @@ import type {
   Dashboard,
   Dataset,
   Decision,
+  ExperimentRecord,
   PipelineTemplate,
   RegisteredModel,
+  TrainingJob,
 } from "@/lib/types";
 
 const now = new Date().toISOString();
@@ -119,6 +121,9 @@ export const registeredModels: RegisteredModel[] = [
     createdAt: now,
   },
 ];
+
+export const experimentRecords: ExperimentRecord[] = [];
+export const trainingJobs: TrainingJob[] = [];
 
 export const pipelines: PipelineTemplate[] = [
   {

@@ -89,6 +89,78 @@ class ModelRead(BaseModel):
     created_at: datetime
 
 
+class ModelPromotionUpdate(BaseModel):
+    status: Literal["candidate", "production", "archived"]
+    note: str = Field(default="", max_length=2000)
+
+
+class ExperimentCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=180)
+    material: str = Field(default="unknown", max_length=120)
+    process: dict[str, float | str] = Field(default_factory=dict)
+    structure: dict[str, float | str] = Field(default_factory=dict)
+    properties: dict[str, float | str] = Field(default_factory=dict)
+    source_dataset: str | None = Field(default=None, max_length=64)
+    source_run: str | None = Field(default=None, max_length=64)
+    quality_score: float = Field(default=1.0, ge=0, le=1)
+    synthetic: bool = False
+
+
+class ExperimentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    material: str
+    process: dict[str, object] = Field(default_factory=dict)
+    structure: dict[str, object] = Field(default_factory=dict)
+    properties: dict[str, object] = Field(default_factory=dict)
+    source_dataset: str | None = None
+    source_run: str | None = None
+    quality_score: float
+    synthetic: bool
+    created_at: datetime
+
+
+class TrainingJobCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=180)
+    features: list[str] = Field(default_factory=list, min_length=1, max_length=128)
+    targets: list[str] = Field(default_factory=list, min_length=1, max_length=16)
+    config: dict[str, object] = Field(default_factory=dict)
+
+
+class TrainingJobRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    status: Literal["queued", "running", "completed", "failed"]
+    progress: int
+    elapsed: str
+    features: list[str] = Field(default_factory=list)
+    targets: list[str] = Field(default_factory=list)
+    config: dict[str, object] = Field(default_factory=dict)
+    metrics: dict[str, object] = Field(default_factory=dict)
+    feature_importance: dict[str, float] = Field(default_factory=dict)
+    model_id: str | None = None
+    bundle_sha256: str | None = None
+    error: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class PredictionCreate(BaseModel):
+    features: dict[str, object] = Field(min_length=1)
+
+
+class PredictionRead(BaseModel):
+    id: str
+    model_id: str
+    input: dict[str, object]
+    result: dict[str, object]
+    created_at: datetime
+
+
 class PipelineCreate(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     version: str = Field(default="1.0.0", max_length=40)

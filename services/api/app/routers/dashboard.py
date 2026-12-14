@@ -25,9 +25,7 @@ async def _count(session: SessionDep, model: type[object]) -> int:
 @router.get("", response_model=DashboardRead)
 async def dashboard(session: SessionDep) -> DashboardRead:
     latest_runs = list(
-        await session.scalars(
-            select(AnalysisRun).order_by(AnalysisRun.created_at.desc()).limit(6)
-        )
+        await session.scalars(select(AnalysisRun).order_by(AnalysisRun.created_at.desc()).limit(6))
     )
     latest_decisions = list(
         await session.scalars(
@@ -35,17 +33,13 @@ async def dashboard(session: SessionDep) -> DashboardRead:
         )
     )
     recent_audit = list(
-        await session.scalars(
-            select(AuditEvent).order_by(AuditEvent.created_at.desc()).limit(12)
-        )
+        await session.scalars(select(AuditEvent).order_by(AuditEvent.created_at.desc()).limit(12))
     )
     datasets = await _count(session, Dataset)
     runs = await _count(session, AnalysisRun)
     completed_runs = int(
         await session.scalar(
-            select(func.count())
-            .select_from(AnalysisRun)
-            .where(AnalysisRun.status == "completed")
+            select(func.count()).select_from(AnalysisRun).where(AnalysisRun.status == "completed")
         )
         or 0
     )
@@ -55,7 +49,11 @@ async def dashboard(session: SessionDep) -> DashboardRead:
         await session.scalar(
             select(func.count())
             .select_from(RegisteredModel)
-            .where(RegisteredModel.status.in_(["available", "online"]))
+            .where(
+                RegisteredModel.status.in_(
+                    ["available", "online", "adapter", "candidate", "production"]
+                )
+            )
         )
         or 0
     )

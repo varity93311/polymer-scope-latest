@@ -40,6 +40,16 @@ try {
   finally {
     Pop-Location
   }
+
+  Push-Location "services\modeling"
+  try {
+    & $uvPath sync --frozen
+    & $uvPath run --frozen ruff check .
+    & $uvPath run --frozen pytest -q
+  }
+  finally {
+    Pop-Location
+  }
 }
 finally {
   Pop-Location

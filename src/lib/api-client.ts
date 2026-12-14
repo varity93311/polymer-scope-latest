@@ -9,10 +9,12 @@ import type {
   Dataset,
   Decision,
   DecisionStatus,
+  ExperimentRecord,
   PipelineStep,
   PipelineTemplate,
   RegisteredModel,
   RunDetail,
+  TrainingJob,
 } from "@/lib/types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/backend";
@@ -70,6 +72,38 @@ const modelSchema = z.object({
   capability: z.string(),
   config: z.record(z.string(), z.unknown()).default({}),
   created_at: z.string(),
+});
+
+const experimentSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  material: z.string(),
+  process: z.record(z.string(), z.union([z.number(), z.string()])).default({}),
+  structure: z.record(z.string(), z.union([z.number(), z.string()])).default({}),
+  properties: z.record(z.string(), z.union([z.number(), z.string()])).default({}),
+  source_dataset: z.string().nullable().optional(),
+  source_run: z.string().nullable().optional(),
+  quality_score: z.number(),
+  synthetic: z.boolean(),
+  created_at: z.string(),
+});
+
+const trainingJobSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  status: z.enum(["queued", "running", "completed", "failed"]),
+  progress: z.number(),
+  elapsed: z.string(),
+  features: z.array(z.string()).default([]),
+  targets: z.array(z.string()).default([]),
+  config: z.record(z.string(), z.unknown()).default({}),
+  metrics: z.record(z.string(), z.unknown()).default({}),
+  feature_importance: z.record(z.string(), z.number()).default({}),
+  model_id: z.string().nullable().optional(),
+  bundle_sha256: z.string().nullable().optional(),
+  error: z.string().nullable().optional(),
+  created_at: z.string(),
+  updated_at: z.string(),
 });
 
 const pipelineSchema = z.object({
@@ -219,6 +253,42 @@ function toModel(value: z.infer<typeof modelSchema>): RegisteredModel {
     capability: value.capability,
     config: value.config,
     createdAt: value.created_at,
+  };
+}
+
+function toExperiment(value: z.infer<typeof experimentSchema>): ExperimentRecord {
+  return {
+    id: value.id,
+    name: value.name,
+    material: value.material,
+    process: value.process,
+    structure: value.structure,
+    properties: value.properties,
+    sourceDataset: value.source_dataset,
+    sourceRun: value.source_run,
+    qualityScore: value.quality_score,
+    synthetic: value.synthetic,
+    createdAt: value.created_at,
+  };
+}
+
+function toTrainingJob(value: z.infer<typeof trainingJobSchema>): TrainingJob {
+  return {
+    id: value.id,
+    name: value.name,
+    status: value.status,
+    progress: value.progress,
+    elapsed: value.elapsed,
+    features: value.features,
+    targets: value.targets,
+    config: value.config,
+    metrics: value.metrics,
+    featureImportance: value.feature_importance,
+    modelId: value.model_id,
+    bundleSha256: value.bundle_sha256,
+    error: value.error,
+    createdAt: value.created_at,
+    updatedAt: value.updated_at,
   };
 }
 
@@ -406,6 +476,60 @@ export async function createModel(payload: {
 }): Promise<RegisteredModel> {
   const response = await jsonRequest("/api/v1/models", "POST", payload);
   return toModel(modelSchema.parse(await response.json()));
+}
+
+export async function updateModelPromotion(
+  modelId: string,
+  status: "candidate" | "production" | "archived",
+  note = "",
+): Promise<RegisteredModel> {
+  const response = await jsonRequest(`/api/v1/models/${modelId}/promotion`, "PATCH", {
+    status,
+    note,
+  });
+  return toModel(modelSchema.parse(await response.json()));
+}
+
+export async function fetchExperiments(): Promise<ExperimentRecord[]> {
+  const response = await request("/api/v1/experiments");
+  return z.array(experimentSchema).parse(await response.json()).map(toExperiment);
+}
+
+export async function fetchTrainingJobs(): Promise<TrainingJob[]> {
+  const response = await request("/api/v1/training-jobs");
+  return z.array(trainingJobSchema).parse(await response.json()).map(toTrainingJob);
+}
+
+export async function createTrainingJob(payload: {
+  name: string;
+  features: string[];
+  targets: string[];
+  config: Record<string, unknown>;
+}): Promise<TrainingJob> {
+  const response = await jsonRequest("/api/v1/training-jobs", "POST", payload);
+  return toTrainingJob(trainingJobSchema.parse(await response.json()));
+}
+
+export async function executeTrainingJob(jobId: string): Promise<TrainingJob> {
+  const response = await jsonRequest(
+    `/api/v1/training-jobs/${jobId}/execute`,
+    "POST",
+    undefined,
+    30_000,
+  );
+  return toTrainingJob(trainingJobSchema.parse(await response.json()));
+}
+
+export async function predictWithModel(
+  modelId: string,
+  features: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const response = await jsonRequest(`/api/v1/models/${modelId}/predict`, "POST", {
+    features,
+  });
+  const body = (await response.json()) as { result?: Record<string, unknown> };
+  if (!body.result) throw new Error("Prediction response did not include a result");
+  return body.result;
 }
 
 export async function fetchPipelines(): Promise<PipelineTemplate[]> {

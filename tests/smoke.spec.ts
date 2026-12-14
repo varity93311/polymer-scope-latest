@@ -302,6 +302,87 @@ test("z-stack run renders a non-empty 3D pore network", async ({ page }, testInf
   });
 });
 
+test("LightGBM training registers and promotes a production model", async ({ page }, testInfo) => {
+  test.setTimeout(150_000);
+  test.skip(testInfo.project.name.startsWith("mobile"), "training workflow is covered on desktop");
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "微观结构观测台" })).toBeVisible();
+
+  await navigate(page, "模型注册", testInfo);
+  await expect(page.getByRole("heading", { name: "模型注册与集成" })).toBeVisible();
+  await page.getByRole("button", { name: "训练模型" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "训练结构-性能模型" });
+  await expect(dialog).toBeVisible();
+  const trainingName = `E2E LightGBM ${Date.now()}`;
+  await dialog.getByLabel("任务名称").fill(trainingName);
+  await dialog.getByRole("button", { name: "开始训练" }).click();
+  await expect(page.getByText(/训练任务已启动/)).toBeVisible({ timeout: 30_000 });
+
+  let trainingJob:
+    | {
+        id: string;
+        status: string;
+        model_id: string | null;
+        bundle_sha256: string | null;
+        metrics: Record<string, { mean?: { r2?: number | null } }>;
+      }
+    | undefined;
+  await expect
+    .poll(
+      async () => {
+        const response = await page.request.get("/backend/api/v1/training-jobs");
+        expect(response.ok()).toBeTruthy();
+        const jobs = (await response.json()) as Array<{
+          id: string;
+          name: string;
+          status: string;
+          model_id: string | null;
+          bundle_sha256: string | null;
+          metrics: Record<string, { mean?: { r2?: number | null } }>;
+        }>;
+        trainingJob = jobs.find((job) => job.name === trainingName);
+        return trainingJob?.status;
+      },
+      { timeout: 120_000 },
+    )
+    .toBe("completed");
+
+  expect(trainingJob?.model_id).toBeTruthy();
+  expect(trainingJob?.bundle_sha256).toHaveLength(64);
+  const r2Values = Object.values(trainingJob?.metrics ?? {})
+    .map((target) => target.mean?.r2)
+    .filter((value): value is number => typeof value === "number");
+  expect(r2Values.length).toBeGreaterThan(0);
+
+  const modelResponse = await page.request.get(`/backend/api/v1/models/${trainingJob!.model_id}`);
+  expect(modelResponse.ok()).toBeTruthy();
+  const model = (await modelResponse.json()) as { id: string; name: string; status: string };
+  expect(model.status).toBe("candidate");
+  const promote = page.getByRole("button", { name: `将 ${model.name} 设为生产` });
+  await expect(promote).toBeVisible({ timeout: 30_000 });
+  await promote.click();
+  await expect(page.getByText(/模型已更新/)).toBeVisible();
+  await expect
+    .poll(async () => {
+      const response = await page.request.get(`/backend/api/v1/models/${model.id}`);
+      return ((await response.json()) as { status: string }).status;
+    })
+    .toBe("production");
+
+  const audit = (await (await page.request.get("/backend/api/v1/audit-events?limit=100")).json()) as Array<{
+    action: string;
+  }>;
+  expect(audit.map((event) => event.action)).toEqual(
+    expect.arrayContaining(["training.completed", "model.candidate_registered", "model.production"]),
+  );
+
+  await page.screenshot({
+    path: testInfo.outputPath("desktop-modeling.png"),
+    fullPage: true,
+  });
+});
+
 test("mobile layout has no page-level horizontal overflow", async ({ page }, testInfo) => {
   test.setTimeout(60_000);
   await page.goto("/");

@@ -18,6 +18,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { workspaceSections } from "@/lib/sections";
 import type {
   Dataset,
+  ExperimentRecord,
   PipelineTemplate,
   RegisteredModel,
   WorkspaceSection,
@@ -503,6 +504,200 @@ export function ModelDialog({
         </DialogFooter>
       </form>
     </Modal>
+  );
+}
+
+export function TrainingDialog({
+  open,
+  onClose,
+  experiments,
+  onCreate,
+}: {
+  open: boolean;
+  onClose: () => void;
+  experiments: ExperimentRecord[];
+  onCreate: (payload: {
+    name: string;
+    features: string[];
+    targets: string[];
+    config: Record<string, unknown>;
+  }) => Promise<void>;
+}) {
+  const processFields = useMemo(
+    () => [...new Set(experiments.flatMap((item) => Object.keys(item.process)))].sort(),
+    [experiments],
+  );
+  const structureFields = useMemo(
+    () => [...new Set(experiments.flatMap((item) => Object.keys(item.structure)))].sort(),
+    [experiments],
+  );
+  const targetFields = useMemo(
+    () => [...new Set(experiments.flatMap((item) => Object.keys(item.properties)))].sort(),
+    [experiments],
+  );
+  const [name, setName] = useState("结构-性能 LightGBM");
+  const [features, setFeatures] = useState(["material", ...processFields, ...structureFields]);
+  const [targets, setTargets] = useState(targetFields);
+  const [nSplits, setNSplits] = useState(4);
+  const [repeats, setRepeats] = useState(2);
+  const [nEstimators, setNEstimators] = useState(120);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const syntheticCount = experiments.filter((item) => item.synthetic).length;
+
+  const toggle = (value: string, selected: string[], setSelected: (next: string[]) => void) => {
+    setSelected(
+      selected.includes(value)
+        ? selected.filter((item) => item !== value)
+        : [...selected, value],
+    );
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="训练结构-性能模型"
+      description="重复 K-fold 交叉验证、分位数预测和残差区间会在同一次任务中完成。"
+      width="max-w-3xl"
+    >
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!features.length || !targets.length || submitting) return;
+          setSubmitting(true);
+          setError("");
+          void onCreate({
+            name,
+            features,
+            targets,
+            config: {
+              minimum_records: 12,
+              n_splits: nSplits,
+              repeats,
+              n_estimators: nEstimators,
+              learning_rate: 0.04,
+              num_leaves: 7,
+              random_seed: 20261214,
+            },
+          })
+            .then(onClose)
+            .catch((cause: unknown) => {
+              setError(cause instanceof Error ? cause.message : "训练任务创建失败");
+            })
+            .finally(() => setSubmitting(false));
+        }}
+      >
+        <div className="space-y-5 p-5">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className={labelClass}>
+              任务名称
+              <input value={name} onChange={(event) => setName(event.target.value)} className={inputClass} required />
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              <label className={labelClass}>
+                折数
+                <input type="number" min={2} max={10} value={nSplits} onChange={(event) => setNSplits(Number(event.target.value))} className={inputClass} />
+              </label>
+              <label className={labelClass}>
+                重复
+                <input type="number" min={1} max={10} value={repeats} onChange={(event) => setRepeats(Number(event.target.value))} className={inputClass} />
+              </label>
+              <label className={labelClass}>
+                树数
+                <input type="number" min={40} max={2000} value={nEstimators} onChange={(event) => setNEstimators(Number(event.target.value))} className={inputClass} />
+              </label>
+            </div>
+          </div>
+
+          <div className="rounded-md border border-[#dde0d8] bg-[#f4f6f1] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold text-[#304039]">训练数据合约</p>
+                <p className="mt-1 text-[10px] text-[#7e857e]">数据 SHA-256、配置和 LightGBM 版本会写入模型包。</p>
+              </div>
+              <span className="rounded border border-[#cfddd6] bg-white px-2 py-1 font-mono text-[9px] text-[#0b776e]">
+                {experiments.length} records / {syntheticCount} synthetic
+              </span>
+            </div>
+          </div>
+
+          <FieldGroup title="特征" detail="材料、工艺和结构变量">
+            {["material", ...processFields, ...structureFields].map((field) => (
+              <ToggleChip
+                key={field}
+                label={field}
+                checked={features.includes(field)}
+                onChange={() => toggle(field, features, setFeatures)}
+              />
+            ))}
+          </FieldGroup>
+
+          <FieldGroup title="目标" detail="需要预测的性能指标">
+            {targetFields.map((field) => (
+              <ToggleChip
+                key={field}
+                label={field}
+                checked={targets.includes(field)}
+                onChange={() => toggle(field, targets, setTargets)}
+              />
+            ))}
+          </FieldGroup>
+
+          {error && <ErrorBox message={error} />}
+        </div>
+        <DialogFooter onClose={onClose}>
+          <PrimaryButton type="submit" disabled={!features.length || !targets.length || submitting}>
+            {submitting ? <LoaderCircle size={14} className="animate-spin" /> : <FlaskConical size={14} />}
+            {submitting ? "正在提交" : "开始训练"}
+          </PrimaryButton>
+        </DialogFooter>
+      </form>
+    </Modal>
+  );
+}
+
+function FieldGroup({
+  title,
+  detail,
+  children,
+}: {
+  title: string;
+  detail: string;
+  children: ReactNode;
+}) {
+  return (
+    <div>
+      <div className="mb-2 flex items-baseline gap-2">
+        <p className="text-xs font-semibold text-[#37423c]">{title}</p>
+        <p className="text-[10px] text-[#8a9089]">{detail}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">{children}</div>
+    </div>
+  );
+}
+
+function ToggleChip({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: () => void;
+}) {
+  return (
+    <label
+      className={cn(
+        "inline-flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-[10px] font-medium transition",
+        checked
+          ? "border-[#9bc9bd] bg-[#eaf5f1] text-[#0a7066]"
+          : "border-[#d8dbd3] bg-white text-[#6f756f]",
+      )}
+    >
+      <input type="checkbox" checked={checked} onChange={onChange} className="h-3 w-3 accent-[#0c8579]" />
+      {label}
+    </label>
   );
 }
 

@@ -30,6 +30,7 @@ import {
   ImportDialog,
   ModelDialog,
   PipelineDialog,
+  TrainingDialog,
 } from "@/components/workspace-dialogs";
 import {
   analysisRuns as demoRuns,
@@ -38,8 +39,10 @@ import {
   dashboard as demoDashboard,
   datasets as demoDatasets,
   decisions as demoDecisions,
+  experimentRecords as demoExperiments,
   pipelines as demoPipelines,
   registeredModels as demoModels,
+  trainingJobs as demoTrainingJobs,
 } from "@/lib/demo-data";
 import {
   cancelRun,
@@ -48,18 +51,23 @@ import {
   createModel,
   createPipeline,
   createRun,
+  createTrainingJob,
   executeRun,
+  executeTrainingJob,
   fetchAnnotationTasks,
   fetchCapabilities,
   fetchDashboard,
   fetchDatasets,
   fetchDecisions,
+  fetchExperiments,
   fetchModels,
   fetchPipelines,
   fetchRuns,
+  fetchTrainingJobs,
   retryRun,
   updateAnnotationTask,
   updateDecision,
+  updateModelPromotion,
   uploadDataset,
 } from "@/lib/api-client";
 import { sectionTitles, workspaceSections } from "@/lib/sections";
@@ -70,8 +78,10 @@ import type {
   Dashboard,
   Dataset,
   Decision,
+  ExperimentRecord,
   PipelineTemplate,
   RegisteredModel,
+  TrainingJob,
   WorkspaceSection,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -87,6 +97,8 @@ export function WorkspaceShell() {
   const [runs, setRuns] = useState<AnalysisRun[]>(demoRuns);
   const [datasets, setDatasets] = useState<Dataset[]>(demoDatasets);
   const [models, setModels] = useState<RegisteredModel[]>(demoModels);
+  const [experiments, setExperiments] = useState<ExperimentRecord[]>(demoExperiments);
+  const [trainingJobs, setTrainingJobs] = useState<TrainingJob[]>(demoTrainingJobs);
   const [pipelines, setPipelines] = useState<PipelineTemplate[]>(demoPipelines);
   const [annotationTasks, setAnnotationTasks] = useState<AnnotationTask[]>(demoAnnotationTasks);
   const [decisions, setDecisions] = useState<Decision[]>(demoDecisions);
@@ -94,8 +106,12 @@ export function WorkspaceShell() {
   const [capabilities, setCapabilities] = useState<Capabilities>(demoCapabilities);
   const [annotationOpen, setAnnotationOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
+  const [trainingOpen, setTrainingOpen] = useState(false);
   const [pipelineOpen, setPipelineOpen] = useState(false);
   const [apiStatus, setApiStatus] = useState<"checking" | "online" | "offline">("checking");
+  const hasActiveTraining = trainingJobs.some(
+    (job) => job.status === "queued" || job.status === "running",
+  );
 
   const notify = (message: string) => {
     setToast(message);
@@ -135,10 +151,23 @@ export function WorkspaceShell() {
     const load = async () => {
       try {
         await checkApiHealth();
-        const [remoteRuns, remoteDatasets, remoteModels, remotePipelines, remoteTasks, remoteDecisions, remoteDashboard, remoteCapabilities] = await Promise.all([
+        const [
+          remoteRuns,
+          remoteDatasets,
+          remoteModels,
+          remoteExperiments,
+          remoteTrainingJobs,
+          remotePipelines,
+          remoteTasks,
+          remoteDecisions,
+          remoteDashboard,
+          remoteCapabilities,
+        ] = await Promise.all([
           fetchRuns(),
           fetchDatasets(),
           fetchModels(),
+          fetchExperiments(),
+          fetchTrainingJobs(),
           fetchPipelines(),
           fetchAnnotationTasks(),
           fetchDecisions(),
@@ -149,6 +178,8 @@ export function WorkspaceShell() {
         setRuns(remoteRuns);
         setDatasets(remoteDatasets);
         setModels(remoteModels);
+        setExperiments(remoteExperiments);
+        setTrainingJobs(remoteTrainingJobs);
         setPipelines(remotePipelines);
         setAnnotationTasks(remoteTasks);
         setDecisions(remoteDecisions);
@@ -182,6 +213,21 @@ export function WorkspaceShell() {
   }, [runs]);
 
   useEffect(() => {
+    if (!hasActiveTraining) return;
+    const timer = window.setInterval(() => {
+      void Promise.all([fetchTrainingJobs(), fetchModels(), fetchDashboard()])
+        .then(([nextJobs, nextModels, nextDashboard]) => {
+          setTrainingJobs(nextJobs);
+          setModels(nextModels);
+          setDashboard(nextDashboard);
+          setApiStatus("online");
+        })
+        .catch(() => setApiStatus("offline"));
+    }, 3_000);
+    return () => window.clearInterval(timer);
+  }, [hasActiveTraining]);
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -193,6 +239,7 @@ export function WorkspaceShell() {
         setAnalysisOpen(false);
         setAnnotationOpen(false);
         setModelOpen(false);
+        setTrainingOpen(false);
         setPipelineOpen(false);
         setNotificationsOpen(false);
         setMobileNavOpen(false);
@@ -212,6 +259,49 @@ export function WorkspaceShell() {
     setDashboard(nextDashboard);
     setDecisions(nextDecisions);
     setApiStatus("online");
+  };
+
+  const refreshModeling = async () => {
+    const [nextModels, nextExperiments, nextJobs, nextDashboard] = await Promise.all([
+      fetchModels(),
+      fetchExperiments(),
+      fetchTrainingJobs(),
+      fetchDashboard(),
+    ]);
+    setModels(nextModels);
+    setExperiments(nextExperiments);
+    setTrainingJobs(nextJobs);
+    setDashboard(nextDashboard);
+    setApiStatus("online");
+  };
+
+  const startTraining = async (payload: {
+    name: string;
+    features: string[];
+    targets: string[];
+    config: Record<string, unknown>;
+  }) => {
+    const job = await createTrainingJob(payload);
+    setTrainingJobs((current) => [job, ...current]);
+    await executeTrainingJob(job.id);
+    setTrainingJobs(await fetchTrainingJobs());
+    setApiStatus("online");
+    notify(`训练任务已启动 · ${job.id}`);
+  };
+
+  const promoteModel = async (
+    model: RegisteredModel,
+    nextStatus: "candidate" | "production" | "archived",
+  ) => {
+    const updated = await updateModelPromotion(
+      model.id,
+      nextStatus,
+      "Workspace promotion gate",
+    );
+    setModels(await fetchModels());
+    setDashboard(await fetchDashboard());
+    setApiStatus("online");
+    notify(`模型已更新 · ${updated.name} / ${updated.status}`);
   };
 
   const startRun = async (payload: {
@@ -568,7 +658,13 @@ export function WorkspaceShell() {
           <ModelsSection
             models={models}
             capabilities={capabilities}
+            trainingJobs={trainingJobs}
+            experimentCount={experiments.length}
+            syntheticExperimentCount={experiments.filter((item) => item.synthetic).length}
             onRegister={() => setModelOpen(true)}
+            onTrain={() => setTrainingOpen(true)}
+            onRefresh={refreshModeling}
+            onPromote={promoteModel}
             notify={notify}
           />
           <PipelinesSection
@@ -650,6 +746,14 @@ export function WorkspaceShell() {
             setModels((current) => [model, ...current]);
             notify(`模型已注册 · ${model.name}`);
           }}
+        />
+      )}
+      {trainingOpen && (
+        <TrainingDialog
+          open={trainingOpen}
+          onClose={() => setTrainingOpen(false)}
+          experiments={experiments}
+          onCreate={startTraining}
         />
       )}
       {pipelineOpen && (

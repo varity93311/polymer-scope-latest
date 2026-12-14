@@ -6,6 +6,7 @@ from app.models import (
     AuditEvent,
     Dataset,
     DecisionRecord,
+    ExperimentRecord,
     PipelineTemplate,
     RegisteredModel,
 )
@@ -48,6 +49,9 @@ async def seed_demo_data(session: AsyncSession) -> None:
                 ),
             ]
         )
+
+    if not await _has_rows(session, ExperimentRecord):
+        session.add_all(_experiment_seed_rows())
 
     if not await _has_rows(session, RegisteredModel):
         session.add_all(
@@ -269,13 +273,85 @@ async def seed_demo_data(session: AsyncSession) -> None:
                 entity_id="POLYMER-SCOPE",
                 action="workspace.bootstrapped",
                 actor="system",
-                detail_json=encode_json(
-                    {"providers": ["classical", "remote-sam2", "local-sam2"]}
-                ),
+                detail_json=encode_json({"providers": ["classical", "remote-sam2", "local-sam2"]}),
             )
         )
 
     await session.commit()
+
+
+def _experiment_seed_rows() -> list[ExperimentRecord]:
+    materials = [
+        ("PEEK-CF", 31.0, 0.3),
+        ("PEEK", 24.0, 0.7),
+        ("PPS-GF", 18.0, 0.1),
+        ("PI", 12.0, 1.1),
+    ]
+    rows: list[ExperimentRecord] = []
+    for index in range(36):
+        material, strength_offset, elongation_offset = materials[index % len(materials)]
+        temperature = 330 + (index % 7) * 8 + (index // 7) * 2
+        pressure = round(10 + (index % 6) * 1.8, 2)
+        hold = 20 + (index % 5) * 4
+        porosity = round(
+            0.035 + ((index * 3) % 11) * 0.006 + (index % 4) * 0.002,
+            5,
+        )
+        pore_diameter = round(7.5 + ((index * 5) % 13) * 0.7, 3)
+        crystallinity = round(
+            27 + (index % 8) * 1.7 + (temperature - 330) * 0.08,
+            3,
+        )
+        strength = round(
+            286
+            + strength_offset
+            - 0.68 * (temperature - 330)
+            + 4.2 * (pressure - 10)
+            + 0.38 * (hold - 20)
+            - 390 * (porosity - 0.035)
+            + 0.72 * (crystallinity - 30)
+            + 0.25 * pore_diameter,
+            4,
+        )
+        elongation = round(
+            4.8
+            + elongation_offset
+            - 0.011 * (temperature - 330)
+            + 0.045 * (hold - 20)
+            - 8.2 * (porosity - 0.035)
+            - 0.035 * (crystallinity - 30),
+            4,
+        )
+        rows.append(
+            ExperimentRecord(
+                id=f"EXP-DEMO-{index + 1:03d}",
+                name=f"工艺-结构-性能基线 {index + 1:02d}",
+                material=material,
+                process_json=encode_json(
+                    {
+                        "temperature_c": temperature,
+                        "pressure_mpa": pressure,
+                        "hold_min": hold,
+                    }
+                ),
+                structure_json=encode_json(
+                    {
+                        "porosity": porosity,
+                        "pore_diameter_um": pore_diameter,
+                        "crystallinity_pct": crystallinity,
+                    }
+                ),
+                properties_json=encode_json(
+                    {
+                        "tensile_strength_mpa": strength,
+                        "elongation_pct": elongation,
+                    }
+                ),
+                quality_score=round(0.78 + (index % 5) * 0.04, 2),
+                synthetic=1,
+            )
+        )
+    return rows
 
 
 async def _has_rows(session: AsyncSession, model: type[object]) -> bool:

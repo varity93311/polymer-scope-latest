@@ -5,6 +5,7 @@ Selections are evaluated by maintenance activity, ecosystem fit, license, replac
 | Capability | Selected project | Role | License | Current state | Why selected |
 | --- | --- | --- | --- | --- | --- |
 | Promptable segmentation | `facebookresearch/sam2` | Pore masks and video propagation | Apache-2.0 | Pinned source submodule, GPU missing | Strong promptable image/video baseline with training and web demo code |
+| Structure-property modeling | `microsoft/LightGBM` | Small-data multi-target regression and uncertainty | MIT | Pinned v4.7.0, worker and promotion loop implemented | Strong tabular accuracy, native portability and low operational overhead |
 | Scientific viewer | `napari/napari` | Multi-dimensional scientific image inspection | BSD-3-Clause | Adapter planned | Native microscopy conventions and Python ecosystem |
 | Annotation | `cvat-ai/cvat` | Human labels, review, correction | MIT | Integration planned | Mature web annotation architecture and review workflows |
 | Experiment tracking | `mlflow/mlflow` | Runs, artifacts, model registry | Apache-2.0 | Adapter contract | Widely deployed and easy to operate |

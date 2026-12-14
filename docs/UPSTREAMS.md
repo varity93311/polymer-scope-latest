@@ -7,8 +7,9 @@ PolymerScope pins GitHub source through Git submodules only when the platform im
 | Component | GitHub source | Local path | Mode |
 | --- | --- | --- | --- |
 | SAM2 | `varity93311/sam2` fork of `facebookresearch/sam2` | `third_party/sam2` | Git submodule pinned to one commit |
+| LightGBM | `microsoft/LightGBM` | `third_party/lightgbm` | Git submodule pinned to `v4.7.0` |
 
-The committed submodule pointer is `2b90b9f5ceec907a1c18123530e92e794ad901a4`. A fresh clone is reproducible even if the upstream default branch advances.
+The committed SAM2 pointer is `2b90b9f5ceec907a1c18123530e92e794ad901a4`; LightGBM points to release commit `8f7036f03627054d5a54a6f965b13f4b9ff2cb63`. A fresh clone is reproducible even if either upstream default branch advances.
 
 ```powershell
 git clone --recurse-submodules https://github.com/varity93311/polymer-scope.git

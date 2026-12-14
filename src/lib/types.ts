@@ -51,6 +51,40 @@ export type RunDetail = AnalysisRun & {
   artifacts: Artifact[];
 };
 
+export type ExperimentRecord = {
+  id: string;
+  name: string;
+  material: string;
+  process: Record<string, number | string>;
+  structure: Record<string, number | string>;
+  properties: Record<string, number | string>;
+  sourceDataset?: string | null;
+  sourceRun?: string | null;
+  qualityScore: number;
+  synthetic: boolean;
+  createdAt: string;
+};
+
+export type TrainingJobStatus = "queued" | "running" | "completed" | "failed";
+
+export type TrainingJob = {
+  id: string;
+  name: string;
+  status: TrainingJobStatus;
+  progress: number;
+  elapsed: string;
+  features: string[];
+  targets: string[];
+  config: Record<string, unknown>;
+  metrics: Record<string, unknown>;
+  featureImportance: Record<string, number>;
+  modelId?: string | null;
+  bundleSha256?: string | null;
+  error?: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type RegisteredModel = {
   id: string;
   name: string;
